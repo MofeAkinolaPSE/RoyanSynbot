@@ -103,6 +103,8 @@ const BooksReports    = lazy(() => import("./pages/books/BooksReports"));
 const BooksAssets     = lazy(() => import("./pages/books/BooksAssets"));
 const BooksClose      = lazy(() => import("./pages/books/BooksClose"));
 const BooksSetup      = lazy(() => import("./pages/books/BooksSetup"));
+const ImprestPage     = lazy(() => import("./pages/Imprest"));
+const BooksImprest    = lazy(() => import("./pages/Imprest").then((m) => ({ default: m.BooksImprest })));
 const books = (el: JSX.Element) => <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading Roy Books…</div>}>{el}</Suspense>;
 
 const queryClient = new QueryClient({
@@ -175,6 +177,7 @@ const App = () => (
                 <Route path="/finance/books/purchases"  element={books(<BooksPurchases />)} />
                 <Route path="/finance/books/stock"      element={books(<BooksStock />)} />
                 <Route path="/finance/books/banking"    element={books(<BooksBanking />)} />
+                <Route path="/finance/books/imprest"    element={books(<BooksImprest />)} />
                 <Route path="/finance/books/ledger"     element={books(<BooksLedger />)} />
                 <Route path="/finance/books/statements" element={books(<BooksStatements />)} />
                 <Route path="/finance/books/reports"    element={books(<BooksReports />)} />
@@ -196,6 +199,7 @@ const App = () => (
                 {/* Staff Workspace - every member of staff's home. It replaced the Staff Dashboard,
                     Time Tracker and Collaboration pages; their links open the matching tab. */}
                 <Route path="/workspace" element={<StaffWorkspace />} />
+                <Route path="/imprest" element={books(<ImprestPage />)} />
                 <Route path="/staff/dashboard" element={<Navigate to="/workspace" replace />} />
                 <Route path="/staff/collaboration" element={<Navigate to="/workspace?tab=messages" replace />} />
                 <Route path="/staff/time-tracker" element={<Navigate to="/workspace?tab=progress" replace />} />

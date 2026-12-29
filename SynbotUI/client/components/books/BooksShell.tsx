@@ -18,6 +18,7 @@ const NAV = [
   { to: "/finance/books/purchases", label: "Purchases & Payables", tour: "books-nav-purchases" },
   { to: "/finance/books/stock", label: "Stock", tour: "books-nav-stock" },
   { to: "/finance/books/banking", label: "Banking", tour: "books-nav-banking" },
+  { to: "/finance/books/imprest", label: "Imprest", tour: "books-nav-imprest" },
   { to: "/finance/books/ledger", label: "Journals & Ledger", tour: "books-nav-ledger" },
   { to: "/finance/books/statements", label: "Financial Statements", tour: "books-nav-statements" },
   { to: "/finance/books/reports", label: "Report Center", tour: "books-nav-reports" },

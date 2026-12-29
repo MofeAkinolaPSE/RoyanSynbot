@@ -27,6 +27,7 @@ CATEGORIES: List[Dict[str, str]] = [
     {"name": "Laboratory and radiology", "about": "Tests, scans and their results."},
     {"name": "Front desk", "about": "Registration, the queue and appointments."},
     {"name": "Staff and HR", "about": "The work clock, timesheets and leave."},   # 29 Dec 2026: shift lengths differ
+    {"name": "Finance", "about": "The books, petty cash and the imprest."},
 ]
 
 SETTINGS: Dict[str, Dict[str, Any]] = {
@@ -62,6 +63,16 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "choices": [("noon", "At every 12 noon"), ("every_24h", "Every 24 hours")],
         "on": "noon",
         "default": "noon",              # Royan, from 21 Dec 2026 (before that every 24 hours)
+    },
+    "imprest": {
+        "group": "Finance",
+        "label": "Run the imprest (petty-cash float) in Roy",
+        "help": "The admin officer enters each small cash spend as it happens and it posts at once to its expense account "
+                "in Roy Books. When the float runs low the spends are retired, the MD approves, and the float is topped "
+                "up. Finance sets it up on the Imprest page. Off: the page is closed and no spend can be entered.",
+        "choices": [("on", "On"), ("off", "Off")],
+        "on": "on",
+        "default": "on",                # Royan, from 29 Dec 2026 (before that a monthly Excel sheet)
     },
     "clock_out_reminder_hours": {
         "group": "Staff and HR",

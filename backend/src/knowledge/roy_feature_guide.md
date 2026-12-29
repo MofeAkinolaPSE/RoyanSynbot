@@ -1039,6 +1039,22 @@ keywords: policy, policies, sop, sops, standard operating procedure, procedure d
 - Where a policy asks for it, press **I have read and understood this** after reading. A new version asks again; QA sees who has and has not.
 - QA, management and admin keep them: **Add a document** (a draft), upload versions, publish, retire. Publishing sets the next review date; QA is told when a review falls due.
 
+## Imprest (petty cash)
+id: imprest
+menu: My Workspace > Imprest (petty cash); Finance > Imprest (petty cash) (Roy Books > Imprest)
+route: /imprest
+roles: the custodian and approver named in its setup; admin, finance, management; auditors read
+keywords: imprest, impress, petty cash, float, cash float, small expenses, recharge card, transport money, retire, retirement, retirement chart, imprest retirement chart, reimburse, reimbursement, top up, top-up, re-up, md approve imprest, imprest low, cash spend, spend from cash
+
+The hospital's petty-cash float (Royan: ₦200,000), kept by the admin officer (the **custodian**) and topped up on the MD's (the **approver**'s) approval. It replaces the monthly IMPREST RETIREMENT CHART sheet.
+- **Record a spend** (Cash book tab): what it was for, the **type** (Telephone, Transport, Fuel, Outside lab tests...; Roy suggests it from the words), the amount, the date, optionally the receipt number and the patient. It posts at once in Roy Books: the type's expense account goes up and petty cash comes down (a spend voucher, in Banking). A ₦500 recharge card is in Telephone Expense the moment it is saved.
+- A spend cannot be more than the cash left, dated in the future, or before the first day run in Roy. A wrong one is **voided** with a reason and the books reverse it (not once it is on a retirement).
+- **Retire and top up**: when the cash is low Roy warns the custodian. **Retire and send for approval** adds up every spend since the last top-up on one retirement sheet, with a summary by type, and tells the approver. The approver opens it, chooses where the top-up comes from (a bank or the main cash) and presses **Approve and top up**: the float goes back to its full amount and the books record the transfer. **Send back** (with a note) returns the spends to the custodian to correct. **Print the retirement sheet** for signatures.
+- **Monthly chart**: the month as the old Excel had it (date, details, daily imprest, top-up, net balance, retirement), spend by type, and **Export to Excel**.
+- **Patient refunds**: a refund the cashier started (Billing > Refunds) and paid in cash from the imprest is paid here: the patient's bill and credit come down, the books take it out of petty cash, and the cash book shows it.
+- **History (old sheets)**: the old monthly sheets, loaded in Setup, to view month by month and in the spend-by-type table. They are not posted.
+- **Setup** (finance, admin, management): the petty-cash account (Royan: 1001 Petty cash), the float, the warning level, the largest single spend, the custodian and approver, where top-ups usually come from, the first day run in Roy and the cash in the box that day (posted from an account, or recorded only when the opening balances already hold it), the spend types and their accounts and words, and the old workbook. Settings > Finance > **Run the imprest** turns it on or off.
+
 ## Requests to finance (purchases, repairs, quotations)
 id: finance-requests
 menu: My Workspace > Requests to finance (finance: Finance > Requests from departments)

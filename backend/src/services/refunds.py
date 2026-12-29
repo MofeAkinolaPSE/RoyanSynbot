@@ -28,7 +28,8 @@ log = logging.getLogger(__name__)
 
 OPEN = ("suggested", "requested")
 FINANCE = ["finance", "accountant", "accounts", "cfo", "management"]
-METHODS = {"cash": "Cash", "transfer": "Bank transfer", "pos": "POS reversal", "cheque": "Cheque"}
+METHODS = {"cash": "Cash", "transfer": "Bank transfer", "pos": "POS reversal", "cheque": "Cheque",
+           "imprest": "Cash from the imprest"}      # paid by the imprest's custodian, out of the petty cash (29 Dec 2026)
 
 
 def _num(v: Any) -> float:
@@ -315,7 +316,7 @@ def pay(refund_id: int, method: str, reference: Optional[str], note: Optional[st
     method = (method or "").lower()
     if method not in METHODS:
         raise HTTPException(status_code=422, detail="Say how it was paid back: cash, bank transfer, POS reversal or cheque")
-    if method != "cash" and not (reference or "").strip():
+    if method not in ("cash", "imprest") and not (reference or "").strip():
         raise HTTPException(status_code=422, detail="Give the transfer or POS reference, so the bank statement matches")
     with tx() as conn:
         r = q1(conn, "SELECT * FROM royan_refunds WHERE id = %s FOR UPDATE", (refund_id,))

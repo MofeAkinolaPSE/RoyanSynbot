@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.92", title: "The imprest (petty cash) runs in Roy", roles: ["admin", "management", "finance", "ops", "hr", "auditor"], href: "/imprest",
+    body: "My Workspace > Imprest (petty cash), and Roy Books > Imprest: the custodian records each small cash spend with its type (Telephone, Transport, Fuel...), and it posts at once to that expense account. When the cash runs low, Retire sends the spends to the MD, who approves and the float is topped up from the account chosen. The monthly chart, patient refunds paid from the imprest, and the old monthly sheets as history are there too. Finance sets it up in its Setup tab." },
   { date: "2026-12-29.91", title: "Pending lab tests: see why, and close the ones never done", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management"], href: "/hospital/lab",
     body: "Click the Pending or Processing card: every open test from every day, in sections (visit already ended, waiting for payment, on the ward, outpatients from earlier days, today). Tick the tests never done and press Close as not done with the reason: an unpaid charge comes off the bill, a paid one stays and the patient may be owed a refund. Closed recently puts one back. A long list of tests on one visit no longer hides the result fields, and STAT and urgent overdue now count." },
   { date: "2026-12-29.10", title: "Data packs", roles: ["admin"], href: "/settings#data-packs",
