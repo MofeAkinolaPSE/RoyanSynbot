@@ -53,7 +53,7 @@ describe("render safety", () => {
       offenders,
       `double casts defeat typechecking and have already shipped a runtime crash:\n${offenders.join("\n")}`,
     ).toEqual([]);
-  });
+  }, 30_000);   // reads every client file: about 3s alone, past the 5s default when the whole suite runs at once
 
   // Radix Select throws on an empty-string item value. This took the whole
   // Coverage Rules page down, not just its filter.
