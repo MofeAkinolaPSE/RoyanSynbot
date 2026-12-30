@@ -552,6 +552,55 @@ export const WALKTHROUGHS: Walkthrough[] = [
     ],
   },
   {
+    id: "pay-for-some-now",
+    title: "The patient pays for some items now, the rest later",
+    summary: "Untick what a private patient is not paying for today. It waits on the visit, is not given until paid, and is ticked on the same bill when they come back.",
+    roles: ["cashier", "finance", "admin", "management"],
+    homeRoute: "/hospital/billing",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "1. Open the patient's bill",
+        body: "On Billing & Cashier, open Bills and press the patient's bill. Then press Receive payment.",
+        navigateTo: "/hospital/billing",
+        anchor: "billing-bills-tab",
+        action: "click",
+        cue: "Click Bills",
+      },
+      {
+        title: "2. Every item comes ticked",
+        body: "For a private patient, Tick the items is chosen by itself and every item on the bill is ticked. With everything ticked, the patient pays the whole bill.",
+        anchor: "billing-how-paid",
+        action: "observe",
+      },
+      {
+        title: "3. Untick what is not paid for today",
+        body: "Untick a test or a drug the patient will not pay for now. Nothing is deleted: the bill is made again for the ticked items only, and what you unticked waits on the visit, on no bill. The lab and the pharmacy do not get it until it is paid.",
+        anchor: "billing-pick-items",
+        action: "observe",
+      },
+      {
+        title: "4. Collect only the ticked",
+        body: "Collect now shows the total of the ticked items. Take the money and print the receipt as usual: what is paid goes to the lab or the pharmacy.",
+        anchor: "billing-to-collect",
+        action: "observe",
+      },
+      {
+        title: "5. When the patient comes back",
+        body: "Open the same bill (Bills, or the patient's history). On the Detail tab, Not paid for yet lists what was unticked. Tick what they are paying for now and press Add to this bill: the amount shown is only what is still to pay, because the rest was paid before. Roy opens the Payments tab for you to take it.",
+        reveal: "Detail",
+        anchor: "bill-held-back",
+        action: "observe",
+      },
+      {
+        title: "6. It stays one bill",
+        body: "On a bill already paid, what was added is listed under Added to this bill later, with its own receipt, so the receipts you gave before stay as they are. On a bill nothing was paid on yet, it goes back on the same bill.",
+        anchor: "bill-held-back",
+        action: "observe",
+      },
+    ],
+  },
+  {
     id: "cashier-payment",
     title: "Serving a patient at the cashier",
     summary: "Take the consultation before the doctor and the orders after, print the receipt, release the services, handle HMO not-covered items.",
@@ -584,8 +633,8 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "This records real money. Look, do not press during training.",
       },
       {
-        title: "Only some items, or part payment",
-        body: "Only some items: untick what the patient is not taking today. The ticked items are paid in full and can be given; the rest stays to pay and is held. Part payment: type what they give. Tick Let the patient go ahead now and lab, scan and pharmacy can serve them; the balance stays on their account.",
+        title: "Some items now, or part payment",
+        body: "Tick the items: untick what the patient is not paying for today. The ticked items are paid in full and can be given; the rest waits on the visit and is not given until paid (the walkthrough The patient pays for some items now shows how they pay later). Part payment: type what they give. Tick Let the patient go ahead now and lab, scan and pharmacy can serve them; the balance stays on their account.",
       },
       {
         title: "HMO patients",

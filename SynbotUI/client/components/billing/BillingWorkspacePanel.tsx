@@ -42,6 +42,7 @@ import { askConfirm, askText } from "@/lib/ask";
 import { PayAfterCareButton, PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
+import { BillHeldBack } from "@/components/billing/BillHeldBack";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDialog";
 import { PrintReceipt, receiptUrl } from "@/components/billing/PrintReceipt";
@@ -163,7 +164,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       const amount = entered, left = Math.max(outstanding - entered, 0);
       let on = confirmCheque === true && paidOn.current ? paidOn.current : billId;
       if (!(confirmCheque === true && paidOn.current) && how === "items" && later.length) {
-        const r = await api.hospital.billing.splitBill(billId, items.filter((i: any) => !later.includes(i.id)).map((i: any) => i.id));
+        const ticked = items.filter((i: any) => !later.includes(i.id));
+        // what is not paid for now waits on the visit, on no bill, and is not given until it is paid (client, 30 Dec
+        // 2026): the bill is for the ticked items only. A line typed on the bill, or a stay's nights, go on a second bill.
+        const waits = !stay && items.filter((i: any) => later.includes(i.id)).every((i: any) => i.source && !["room_nights", "nursing_days"].includes(i.source));
+        const r = waits
+          ? await api.hospital.billing.reviseBill(billId, { keep: Object.fromEntries(ticked.map((i: any) => [i.id, Number(i.quantity) || 1])), leave_off: false, reason: "paying for these now; the rest waits until the patient comes back" })
+          : await api.hospital.billing.splitBill(billId, ticked.map((i: any) => i.id));
         on = String(r.bill.id);
         setBillId(on);
       }
@@ -181,7 +188,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       const part = res.bill_status === "partial";
       toast({ title: `Receipt ${res.payment?.receipt_number ?? ""} issued`,
               description: part ? `Part payment: ${naira(res.left)} stays on the patient's account.`
-                : res.left > 0 ? `These items are paid. The others, ${naira(res.left)}, are still to pay.` : `Bill is now ${res.bill_status}. Posted to the books.` });
+                : res.left > 0 ? `These items are paid. The others, ${naira(res.left)}, wait on the visit: they are given when paid (Detail, Not paid for yet).` : `Bill is now ${res.bill_status}. Posted to the books.` });
       // part payment accepted: the patient may go ahead now, the balance stays on their account (walkthrough, 9 Dec 2026)
       if (part && letGo && !bill.released_at) {
         try { await api.hospital.billing.releaseBill(res.on, "Part payment accepted"); } catch { /* the cashier can release from the bill */ }
@@ -410,7 +417,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     onError: (e: any) => toast({ title: "Not changed", description: e.message, variant: "destructive" }),
   });
 
-  const openReceive = () => { setPaymentForm({ ...emptyPayment }); setHow("full"); setLater([]); setPaymentFormOpen(true); setTab("payments"); };
+  // a private patient's items come ticked: untick what is not paid for today (client, 30 Dec 2026)
+  const openReceive = () => { setPaymentForm({ ...emptyPayment }); setHow(canPick ? "items" : "full"); setLater([]); setPaymentFormOpen(true); setTab("payments"); };
   // Items can be chosen while nothing is paid, discounted or covered on the bill; after that it is full or part.
   const canPick = items.length > 1 && standingPayments.length === 0 && !isHmo && !(Number(bill.discount) > 0) && bill.discount_status !== "pending" && !bill.released_at && status === "pending";
   const lineDue = (i: any) => Number(i.patient_amount ?? i.gross_amount ?? 0);
@@ -688,6 +696,11 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)} stay={!!stay}
                     onRevised={(id) => { setBillId(id); invalidateAll(); }}
                   />
+                  <BillHeldBack
+                    bill={bill} items={items} stay={!!stay}
+                    editable={!["paid", "void"].includes(String(bill.status)) && Number(bill.amount_paid ?? 0) <= 0}
+                    onOpen={(id, pay) => { setBillId(id); invalidateAll(); if (pay) setTab("payments"); }}
+                  />
                   <Separator />
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Billing Info" />
@@ -806,15 +819,15 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <div className="space-y-1">
                         <Label>What is the patient paying?</Label>
                         <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="What is the patient paying" data-tour-id="billing-how-paid">
-                          {([["full", "Full payment"], ...(canPick ? [["items", "Only some items"]] : []), ["part", "Part payment"]] as ["full" | "items" | "part", string][]).map(([k, label]) => (
+                          {([["full", "Full payment"], ...(canPick ? [["items", "Tick the items"]] : []), ["part", "Part payment"]] as ["full" | "items" | "part", string][]).map(([k, label]) => (
                             <button key={k} type="button" aria-pressed={how === k} onClick={() => { setHow(k); setPaymentForm((f) => ({ ...f, amount: "" })); }}
                               className={cn("flex-1 px-2 py-2 text-sm font-medium transition-colors", how === k ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>{label}</button>
                           ))}
                         </div>
                       </div>
                       {how === "items" && (
-                        <div className="rounded-md border text-sm">
-                          <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">Untick what the patient is not taking today. It stays to pay and is not given until then.</p>
+                        <div className="rounded-md border text-sm" data-tour-id="billing-pick-items">
+                          <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">Untick what the patient is not paying for today. It is not deleted: it waits on the visit, is not given until paid, and is ticked on this bill when the patient comes back.</p>
                           {items.map((i: any) => {
                             const on = !later.includes(i.id);
                             return (
