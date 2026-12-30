@@ -1956,6 +1956,9 @@ export const api = {
       takeOffRegistration: (billId: number | string, reason?: string) =>
         sendJson<{ ok: boolean; old_bill_id: number; bill: any | null }>('/billing_hospital/bills/' + billId + '/no-registration', 'POST', { reason }),
       billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
+      /** The patient came back for what was held back: bill the ticked items as an add-on to this bill (money already received on it). */
+      billAddOn: (billId: number | string, items: { source: string; source_id: string }[]) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/add-on', 'POST', { items }),
       releaseBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),
       releaseOrder: (source: string, source_id: number | string, reason: string) =>

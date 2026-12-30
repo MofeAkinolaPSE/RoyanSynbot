@@ -749,8 +749,78 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
     if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
+    bill["add_ons"], bill["added_to"] = _add_ons(bill)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
             "pharmacy_unchecked": unchecked, "with_pharmacy": with_pharmacy, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
+
+
+def _add_ons(bill: dict) -> tuple:
+    """What was added to this bill later (paid for when the patient came back), and the bill an add-on belongs to."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    try:
+        with _tx() as conn:
+            ons = _q(conn, """SELECT b.id, b.bill_number, b.status, b.billed_at, b.notes,
+                                     (SELECT string_agg(i.description, ', ' ORDER BY i.id) FROM royan_bill_items i WHERE i.billing_id = b.id) AS lines
+                              FROM royan_billing b WHERE b.added_to_bill_id = %s AND b.status <> 'void' ORDER BY b.id""", (bill["id"],))
+            to = _q1(conn, "SELECT id, bill_number, status FROM royan_billing WHERE id = %s", (bill["added_to_bill_id"],)) if bill.get("added_to_bill_id") else None
+    except Exception as exc:          # before migration 396
+        logger.warning("add-ons of bill %s: %s", bill.get("id"), exc)
+        return [], None
+    out = []
+    for r in ons:
+        b = _bill_with_amounts(_get_bill(int(r["id"])))
+        out.append({"id": r["id"], "bill_number": r["bill_number"], "status": r["status"], "billed_at": r["billed_at"], "lines": r["lines"],
+                    "to_pay": b["outstanding"], "total": b["patient_due"], "paid": b["amount_paid"]})
+    return out, to
+
+
+class AddOnRequest(BaseModel):
+    items: list[dict] = Field(..., min_length=1, description="the visit's items to bill now: {source, source_id}, as /addable gives them")
+
+
+@router.post("/bills/{bill_id}/add-on", status_code=201)
+def add_on_bill(bill_id: int, payload: AddOnRequest, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The patient came back for what was held back (client, 30 Dec 2026): the items ticked on this bill are billed now,
+    as an add-on to it, for the cashier to take the payment. Used when money was already received on the bill, so its
+    receipts and its invoice in the books stay as they are; a bill nothing was paid on takes them back itself (revise)."""
+    from src.fin.db import tx as _tx
+    from src.services.stage_billing import unbilled_order_items
+    from src.services.stay_billing import unbilled
+    from src.services import bill_left_off
+    bill = _get_bill(bill_id)
+    if bill["status"] == "void":
+        raise HTTPException(status_code=409, detail="This bill is void: open the bill that replaced it")
+    if not bill.get("encounter_id"):
+        raise HTTPException(status_code=422, detail="This bill has no visit to add to")
+    while bill.get("added_to_bill_id"):          # an add-on of an add-on belongs to the first bill
+        bill = _get_bill(int(bill["added_to_bill_id"]))
+    want = {(str(i.get("source")), str(i.get("source_id"))) for i in payload.items}
+    with _tx() as conn:
+        from src.fin.db import q1 as _q1
+        e = _q1(conn, "SELECT encounter_type, bed_id FROM royan_encounters WHERE id = %s", (bill["encounter_id"],)) or {}
+        groups = (unbilled if _encounter_admitted(e) else unbilled_order_items)(conn, int(bill["encounter_id"]), True)
+        mine = [i for i in groups.get(bill.get("entity") or _companies.main_code()) or [] if (str(i.get("source")), str(i.get("source_id"))) in want]
+        for i in mine:
+            if i.get("left_off"):
+                bill_left_off.put_back(conn, int(bill["encounter_id"]), i)
+        bill_left_off.follow_lab(conn, [], [i for i in mine if i.get("left_off")], "")
+    if not mine:
+        raise HTTPException(status_code=409, detail="Those items are already on a bill, or no longer on the visit")
+    unpriced = [i["description"] for i in mine if not float(i.get("unit_price") or 0) and i.get("payer_type") != "staff"]
+    if unpriced:
+        raise HTTPException(status_code=422, detail=f"No price on the list for: {', '.join(unpriced)[:200]}. Set the price first.")
+    items = [{k: v for k, v in i.items() if k not in ("priced", "left_off")} for i in mine]
+    out = create_coverage_bill(int(bill["encounter_id"]), int(bill["patient_id"]), items, user, entity=bill.get("entity") or _companies.main_code(),
+                               stage=bill.get("stage") or "services",
+                               notes=f"Added to bill {bill.get('bill_number')}: {', '.join(i['description'] for i in mine)}"[:500])
+    new_id = (out.get("bill") or {}).get("id")
+    if not new_id:
+        raise HTTPException(status_code=500, detail="The add-on bill was not raised")
+    db.table(TABLE_BILLING).update({"added_to_bill_id": bill["id"]}).eq("id", new_id).execute()
+    _audit("bill_add_on", {"to": bill.get("bill_number"), "add_on": out["bill"].get("bill_number"),
+                           "lines": [i["description"] for i in mine]}, user, "bill", new_id)
+    invalidate_cache_tags("billing", "hospital", "executive", f"patient:{bill['patient_id']}")
+    return {"ok": True, "bill": _bill_with_amounts(_get_bill(new_id)), "added_to": {"id": bill["id"], "bill_number": bill.get("bill_number")}}
 
 
 def _replaced_by(bill: dict) -> Optional[dict]:
@@ -1323,6 +1393,13 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     new_id = out["bill"].get("id")
     if new_id and kept:
         _lines_moved(kept, new_id)
+    if new_id:          # an add-on stays one, and the add-ons of this bill follow it (client, 30 Dec 2026)
+        try:
+            if bill.get("added_to_bill_id"):
+                db.table(TABLE_BILLING).update({"added_to_bill_id": bill["added_to_bill_id"]}).eq("id", new_id).execute()
+            db.table(TABLE_BILLING).update({"added_to_bill_id": new_id}).eq("added_to_bill_id", bill_id).execute()
+        except Exception as exc:          # before migration 396
+            logger.warning("add-ons of revised bill %s: %s", bill_id, exc)
     if new_id and bill.get("monthly_bill_at"):
         db.table(TABLE_BILLING).update({"monthly_bill_at": str(bill["monthly_bill_at"])}).eq("id", new_id).execute()
     if new_id and discount > 0 and discount <= _num(out["bill"].get("subtotal")):
