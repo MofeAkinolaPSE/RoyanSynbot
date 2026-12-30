@@ -1,6 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+
+// every test here reads the whole client: alone it takes a few seconds, past the 5s default under the full suite
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * Guards against the class of bug that `tsc` cannot see.

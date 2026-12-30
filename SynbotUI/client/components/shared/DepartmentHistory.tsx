@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PrescriptionDetail } from "@/components/pharmacy/PrescriptionDetail";
-import { ViewReportButton } from "@/components/reports/ResultReport";
+import { PickBox, PrintTogetherBar, ViewReportButton } from "@/components/reports/ResultReport";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { useToast } from "@/hooks/use-toast";
@@ -176,6 +176,7 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
 }) {
   const w = WORDS[dept];
   const [rx, setRx] = useState<string | null>(null);        // a prescription opened in full
+  const [picked, setPicked] = useState<string[]>([]);       // lab results ticked to print as one report (30 Dec 2026)
   const { data, isLoading, error } = useQuery({
     queryKey: ["dept-history", dept, "patient", String(patientId)],
     queryFn: () => api.hospital.clinical.deptHistory(dept, { patient_id: Number(patientId), limit: 300 }),
@@ -185,12 +186,21 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
   if (isLoading) return <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Opening the history…</p>;
   if (error) return <p className="py-6 text-sm text-destructive">The history could not be opened.</p>;
   if (!rows.length) return <p className="py-8 text-center text-sm text-muted-foreground">No earlier {w.many} for this patient.</p>;
+  // results written in Roy print as a report; several can be ticked and printed together
+  const printable = dept === "lab" ? rows.filter((r) => !String(r.id).startsWith("h")) : [];
+  const latestDay = String(printable[0]?.at ?? "").slice(0, 10);
+  const sameDay = latestDay ? printable.filter((r) => String(r.at ?? "").startsWith(latestDay)) : [];
+  const pick = (id: string, on: boolean) => setPicked((p) => (on ? [...p, id] : p.filter((x) => x !== id)));
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="flex items-center gap-2 text-sm font-semibold"><History className="h-4 w-4 text-primary" /> {rows.length}{data?.more ? "+" : ""} {rows.length === 1 ? w.one : w.many}</p>
         <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => saveCsv(dept, rows, `${dept}-${(patientName ?? "patient").replace(/\s+/g, "-").toLowerCase()}`)}><Download className="h-3.5 w-3.5" /> CSV</Button>
       </div>
+      {printable.length > 1 && (
+        <PrintTogetherBar picked={picked} onClear={() => setPicked([])}
+          quick={sameDay.length > 1 ? { label: `Tick the ${sameDay.length} from ${historyDate(sameDay[0].at).split(",")[0]}`, onPick: () => setPicked(sameDay.map((r) => String(r.id))) } : null} />
+      )}
       <ol className="space-y-2">
         {rows.map((r) => (
           <li key={r.id} className={cn("rounded-md border bg-card p-3", r.id === highlight && "border-primary bg-primary/5", dept === "pharmacy" && "cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/5")}
@@ -205,6 +215,7 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
             {r.detail && <p className="mt-0.5 whitespace-pre-line text-xs text-muted-foreground">{r.detail}</p>}
             {r.who_name && <p className="mt-0.5 text-xs text-muted-foreground">{w.who} {r.who_name}</p>}
             {dept === "lab" && !String(r.id).startsWith("h") && <ViewReportButton kind="lab" orderIds={[r.id]} className="mr-3 mt-2 h-7 text-xs" />}
+            {dept === "lab" && printable.length > 1 && !String(r.id).startsWith("h") && <PickBox checked={picked.includes(String(r.id))} onChange={(on) => pick(String(r.id), on)} />}
             {dept === "radiology" && <ViewReportButton kind="scan" orderIds={[r.id]} className="mr-3 mt-2 h-7 text-xs" />}
             {dept === "pharmacy" && <button type="button" onClick={(e) => { e.stopPropagation(); setRx(r.id); }} className="mr-4 mt-2 text-xs font-medium text-primary hover:underline">Open the details</button>}
             {r.encounter_id && (

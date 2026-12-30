@@ -6,6 +6,7 @@
  *
  *   <ViewReportButton kind="lab" orderIds={[id]} />      one or more lab tests of one patient
  *   <ViewReportButton kind="scan" orderIds={[id]} />     one scan
+ *   <PickBox /> + <PrintTogetherBar />                    tick several of a patient's results, print them as one report
  */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -193,15 +194,22 @@ function StructuredReportText({ text }: { text: string }) {
   );
 }
 
-function LabBody({ r }: { r: Dict }) {
+/** How several tests print: short ones sharing a page (the default, to save paper), or each test on a page of its own
+ *  (the lab, 30 Dec 2026: "some tests can be merged on a single page if their content is not much"). */
+export type LabLayout = "fit" | "each";
+
+function LabBody({ r, layout = "fit" }: { r: Dict; layout?: LabLayout }) {
+  let n = 0;          // tests so far, across the sections: every test after the first starts a page in "each"
   return (
     <>
       {(r.sections ?? []).map((s: Dict) => (
         <section key={s.heading}>
           <Heading text={s.heading} />
           {s.tests.map((t: Dict) => (
-            // a short test is never split over two pages, so several fit on one sheet (client, 26 Dec 2026)
-            <div key={t.order_id} className="mb-3 break-inside-avoid">
+            // a short test is never split over two pages, so several fit on one sheet (client, 26 Dec 2026); in "each"
+            // a test starts a new page, marked on screen by a dashed line
+            <div key={t.order_id} className={cn("mb-3 break-inside-avoid",
+              layout === "each" && n++ > 0 && "break-before-page border-t-2 border-dashed border-gray-300 pt-3 print:border-0 print:pt-0")}>
               {/* Walkthrough (8 Dec 2026): the test name as the heading, its parameters in a table beneath. */}
               {t.test_name && (
                 <p className="mb-0.5 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>
@@ -307,14 +315,14 @@ function ScanBody({ r }: { r: Dict }) {
 }
 
 /** The report sheet itself (white, A4-width), shared by the pop-up and its print window. */
-export function ResultReportSheet({ report }: { report: Dict }) {
+export function ResultReportSheet({ report, layout }: { report: Dict; layout?: LabLayout }) {
   return (
     // A replica of the paper form: one fixed base size (11px, as Scancare prints it) and everything inside sized
     // relative to it, so the sheet prints the same on every screen and printer.
     <div className="mx-auto w-full max-w-[800px] bg-white px-1 text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif", fontSize: "11px" }}>
       <Letterhead r={report} />
       <PatientBlock r={report} />
-      {report.kind === "scan" ? <ScanBody r={report} /> : <LabBody r={report} />}
+      {report.kind === "scan" ? <ScanBody r={report} /> : <LabBody r={report} layout={layout} />}
       <Signatories people={report.signatories} />
       <Footer r={report} />
     </div>
@@ -352,8 +360,9 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
   // Other results of the visit printed on the same sheet, to save paper: a one-line test (pregnancy, HbA1c) need not take
   // a page of its own (client, 26 Dec 2026). The test opened is always on it.
   const [extra, setExtra] = useState<string[]>([]);
+  const [layout, setLayout] = useState<LabLayout>("fit");
   const addable = kind === "lab" ? (others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id))) : [];
-  useEffect(() => { setNames(false); setExtra(withOthers ? addable.map((o) => String(o.id)) : []); }, [open, kind, orderIds.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setNames(false); setLayout("fit"); setExtra(withOthers ? addable.map((o) => String(o.id)) : []); }, [open, kind, orderIds.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const ids = [...orderIds, ...extra.filter((x) => addable.some((o) => String(o.id) === x))];
   const q = useQuery({
     queryKey: ["result-report", kind, ids.join(","), names],
@@ -377,6 +386,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
   const shown = r ? { ...r, company: brand ?? normaliseBrand(r.company) } : r;
   const unverified = r && (kind === "scan" ? !r.verified : (r.sections ?? []).some((s: Dict) => s.tests.some((t: Dict) => t.resulted && !t.verified)));
   const title = r ? `${r.patient_name} - ${kind === "scan" ? r.test_name : "Lab report"}` : "Report";
+  const tests = r && kind === "lab" ? (r.sections ?? []).reduce((k: number, s: Dict) => k + (s.tests?.length ?? 0), 0) : 0;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[94vh] max-w-[880px] overflow-y-auto bg-slate-100 p-4 dark:bg-slate-900">
@@ -397,6 +407,18 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
                     title="On: the names and signatures of the laboratory staff print. Off: no names and no signature lines.">
                     <Switch checked={names} onCheckedChange={setNames} /> Lab staff names
                   </label>
+                )}
+                {tests > 1 && (
+                  // several tests: share pages (short tests together) or one test a page - the lab chooses (30 Dec 2026)
+                  <div className="flex h-9 items-center rounded-md border p-0.5 text-sm" role="radiogroup" aria-label="Page layout" data-tour-id="report-layout">
+                    {([["fit", "Fit on fewer pages", "Short tests share a page; a test is never split across two pages"],
+                       ["each", "Each test on its own page", "Every test starts a new page"]] as const).map(([k, label, tip]) => (
+                      <button key={k} type="button" role="radio" aria-checked={layout === k} title={tip} onClick={() => setLayout(k)}
+                        className={cn("h-full rounded px-2.5 font-medium", layout === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             ) : <span />}
@@ -440,11 +462,47 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
         {q.error && <p className="py-10 text-center text-sm text-muted-foreground">Couldn't load the report.</p>}
         {shown && (
           <div className="rounded-md bg-white p-4 shadow" ref={sheet}>
-            <ResultReportSheet report={shown} />
+            <ResultReportSheet report={shown} layout={layout} />
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A tick on a result row: ticked results print together as one report (the lab, 30 Dec 2026: "they should be able to
+ *  select multiple results and print at once"). Clicking it never opens the row. */
+export function PickBox({ checked, onChange, label = "Print together", className }: { checked: boolean; onChange: (v: boolean) => void; label?: string; className?: string }) {
+  return (
+    <label className={cn("mr-3 mt-2 inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium",
+      checked ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:border-primary/60", className)}
+      onClick={(e) => e.stopPropagation()} data-tour-id="lab-pick">
+      <input type="checkbox" className="h-3.5 w-3.5" aria-label={label || "Print together"} checked={checked} onChange={(e) => onChange(e.target.checked)} /> {label}
+    </label>
+  );
+}
+
+/** Above a patient's results: how many are ticked, and Print them as one report. `quick` offers a set in one click
+ *  (the latest day's results). Every result must be the same patient's. */
+export function PrintTogetherBar({ picked, onClear, quick }: {
+  picked: Array<number | string>; onClear: () => void; quick?: { label: string; onPick: () => void } | null;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2" data-tour-id="lab-print-picked">
+      <span className="text-xs text-muted-foreground">
+        {picked.length ? `${picked.length} result${picked.length === 1 ? "" : "s"} ticked: they print as one report, short tests sharing a page`
+          : "Tick Print together on the results you want, then print them as one report"}
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        {!picked.length && quick && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={quick.onPick}>{quick.label}</Button>}
+        {picked.length > 0 && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onClear}>Clear</Button>}
+        <Button size="sm" className="h-7 gap-1.5 text-xs" disabled={!picked.length} onClick={() => setOpen(true)}>
+          <Printer className="h-3.5 w-3.5" /> {picked.length > 1 ? `Print ${picked.length} together` : "Print"}
+        </Button>
+      </div>
+      {open && <ResultReportDialog kind="lab" orderIds={picked} open={open} onOpenChange={setOpen} />}
+    </div>
   );
 }
 

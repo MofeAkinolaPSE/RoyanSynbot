@@ -878,6 +878,34 @@ export const WALKTHROUGHS: Walkthrough[] = [
     ],
   },
   {
+    // the lab, 30 Dec 2026: "they should be able to select multiple results and print at once... some tests can be
+    // merged on a single page if their content is not much"
+    id: "lab-print-several",
+    title: "Print several lab results at once",
+    summary: "Tick a patient's results, from one visit or several, and print them as one report: short tests share a page, or each test on its own page.",
+    roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor", "nurse", "receptionist"],
+    homeRoute: "/hospital/lab",
+    estMinutes: 2,
+    steps: [
+      {
+        title: "Open the patient",
+        body: "Order Queue: click the patient's row. The panel lists the tests of the visit; when two or more are finished, Print N results together prints them all on one report.",
+        navigateTo: "/hospital/lab",
+        anchor: "lab-worklist",
+        action: "click",
+        cue: "Click Order Queue, then a patient",
+      },
+      {
+        title: "Results from other days too",
+        body: "History tab in the panel (Earlier lab results), Past results from the search, or the patient's record (Orders): tick Print together on each result you want, or press Tick the N from <date> for the latest day's, then Print N together.",
+      },
+      {
+        title: "Fit on fewer pages, or one test a page",
+        body: "In the report, Fit on fewer pages lets short tests share an A4 sheet (a test is never split across two pages); Each test on its own page starts every test on a new sheet. Print on the same page adds or takes away the visit's other tests before you print.",
+      },
+    ],
+  },
+  {
     id: "lab-verify",
     title: "Serving a patient in the lab",
     summary: "From the doctor's order (or a front-desk walk-in) to the sample, the result, critical alerts, verification, the printed report and emailing it.",
