@@ -122,3 +122,56 @@ def test_steps_come_from_every_workflow_and_questions_find_their_workflow(conn):
     assert wf.mentioned("what happens at the end of day count")[0] == "cashier_day_end"
     assert wf.mentioned("tell me about day surgery")[0] == key
     assert "pay" in wf.listing()["processes"][0]["does"]
+
+
+def test_a_workflow_is_made_of_parts_that_must_agree(conn):
+    """30 Dec 2026: the small workflows inside a big one. Each step needs some things done before it and gives some to
+    the steps after it; a move that puts a step before what it needs is refused, in plain words."""
+    out = wf.check("outpatient_visit", wf.raw_steps("outpatient_visit"))
+    assert out["ok"] and [p["name"] for p in out["parts"]] == ["Arrival", "Seeing the doctor", "Tests and treatment", "Going home"]
+    doctor = out["parts"][1]
+    assert {"label": "Patient registered", "state": "earlier", "by": "Arrival"}.items() <= doctor["needs"][0].items()
+    assert "Seen by a doctor" in [g["label"] for g in doctor["gives"]]
+    # move the whole part "Tests and treatment" before "Seeing the doctor": refused, and why
+    st = wf.raw_steps("outpatient_visit")
+    moved = st[:2] + st[4:7] + st[2:4] + st[7:]
+    bad = wf.check("outpatient_visit", moved)
+    assert not bad["ok"] and "Consultation" in bad["problem"]
+    assert any(n["state"] == "later" for p in bad["parts"] for n in p["needs"])
+    # a part's steps are kept together
+    split = [dict(x) for x in st]
+    split[4]["part"] = "Arrival"
+    with pytest.raises(wf.WorkflowError, match="in two places"):
+        wf.validate("outpatient_visit", split)
+    # a step of the hospital's own can need and give things of its own
+    key = wf.create(conn, "Day surgery", "", None, "test")
+    good = [s("register"), s("custom", label="Consent", gives=["Consent signed"]), s("custom", label="Theatre", needs=["consent signed"]), s("checkout")]
+    wf.save(conn, key, good, "test")
+    with pytest.raises(wf.WorkflowError, match='needs "consent signed"'):
+        wf.validate(key, [good[0], good[2], good[1], good[3]])
+    assert "Consent signed" in wf.listing()["facts"]
+
+
+def test_a_workflow_used_as_a_part_follows_and_guards_the_big_one(conn):
+    stay = wf.check("inpatient_stay", wf.raw_steps("inpatient_stay"))
+    assert stay["ok"] and [p["name"] for p in stay["parts"]] == ["Admission", "Discharge"]
+    assert [x["label"] for x in wf.steps("inpatient_stay")][:2] == ["Decision to admit", "Bed assigned"]
+    flipped = wf.check("inpatient_stay", wf.raw_steps("inpatient_stay")[::-1])
+    assert not flipped["ok"] and "Decision to discharge" in flipped["problem"]
+    assert wf.used_in("admission") == ["inpatient_stay"]
+    # a small workflow made of its own, then used as a part of the outpatient visit: its steps run there
+    tri = wf.create(conn, "Our triage", "", None, "test", [s("vitals", part="x"), s("custom", label="Weigh the patient")])
+    assert all("part" not in x for x in wf.raw_steps(tri))
+    st = wf.raw_steps("outpatient_visit")
+    wf.save(conn, "outpatient_visit", [st[0], {"type": "link", "link": tri}] + st[2:], "test")
+    assert [x["label"] for x in wf.steps("outpatient_visit")][1:3] == ["Vitals and triage", "Weigh the patient"]
+    assert wf.gates()["pay_before_consult"] is True and wf.used_in(tri) == ["outpatient_visit"]
+    # changing the small one is checked against the big one, and refused if it breaks it
+    with pytest.raises(wf.WorkflowError, match="would break Outpatient visit"):
+        wf.save(conn, tri, [s("vitals"), s("consult")], "test")            # Consultation twice in the visit
+    with pytest.raises(wf.WorkflowError, match="part of"):
+        wf.delete(conn, tri)
+    with pytest.raises(wf.WorkflowError, match="itself"):
+        wf.save(conn, tri, [s("vitals"), {"type": "link", "link": "outpatient_visit"}], "test")
+    wf.reset(conn, "outpatient_visit")
+    wf.delete(conn, tri)

@@ -93,6 +93,7 @@ class NewWorkflow(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
     about: str = Field("", max_length=300)
     copy_from: Optional[str] = Field(None, max_length=60)
+    steps: Optional[List[Dict[str, Any]]] = Field(None, max_length=30)
 
 
 @router.get("/workflows")
@@ -118,6 +119,15 @@ def save_workflow(key: str, body: WorkflowSteps, user=Depends(_admin)):
     return workflows.listing()
 
 
+@router.post("/workflows/{key}/check")
+def check_workflow(key: str, body: WorkflowSteps, user=Depends(_admin)):
+    """The steps as they are being moved, before saving: the parts, what each needs and gives, and whether it makes sense."""
+    from src.services import workflows
+    if not workflows.exists(key):
+        raise HTTPException(status_code=404, detail="There is no such workflow.")
+    return workflows.check(key, body.steps)
+
+
 @router.post("/workflows/{key}/reset")
 def reset_workflow(key: str, user=Depends(_admin)):
     from src.fin.db import tx
@@ -125,7 +135,10 @@ def reset_workflow(key: str, user=Depends(_admin)):
     if key not in workflows.PROCESSES:
         raise HTTPException(status_code=404, detail="There is no such process.")
     with tx() as conn:
-        workflows.reset(conn, key)
+        try:
+            workflows.reset(conn, key)
+        except workflows.WorkflowError as e:
+            raise HTTPException(status_code=422, detail=str(e))
     _log("process_reset", {"process": key, "after": workflows.describe(key)}, user, key)
     return workflows.listing()
 
@@ -137,7 +150,7 @@ def create_workflow(body: NewWorkflow, user=Depends(_admin)):
     from src.services import workflows
     try:
         with tx() as conn:
-            key = workflows.create(conn, body.name, body.about, body.copy_from, _actor(user))
+            key = workflows.create(conn, body.name, body.about, body.copy_from, _actor(user), body.steps)
     except workflows.WorkflowError as e:
         raise HTTPException(status_code=422, detail=str(e))
     _log("workflow_added", {"workflow": key, "name": body.name, "copy_from": body.copy_from}, user, key)

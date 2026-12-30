@@ -495,8 +495,9 @@ export const api = {
     workflows: () => fetchRaw<WorkflowList>("/admin/settings/workflows"),
     saveWorkflow: (key: string, steps: WorkflowStep[], meta: { name?: string; about?: string } = {}) =>
       sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "PUT", { steps, ...meta }),
+    checkWorkflow: (key: string, steps: WorkflowStep[]) => sendJson<WorkflowCheck>(`/admin/settings/workflows/${key}/check`, "POST", { steps }),
     resetWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}/reset`, "POST", {}),
-    addWorkflow: (body: { name: string; about: string; copy_from: string | null }) => sendJson<WorkflowList>("/admin/settings/workflows", "POST", body),
+    addWorkflow: (body: { name: string; about: string; copy_from: string | null; steps?: WorkflowStep[] }) => sendJson<WorkflowList>("/admin/settings/workflows", "POST", body),
     deleteWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "DELETE", {}),
     // A new client's first-login checklist (services/client_setup.py); pending is false on a hospital already running
     setup: () => fetchRaw<SetupStatus>("/admin/settings/setup"),
@@ -3719,11 +3720,22 @@ export const api = {
 };
 
 // The Workflow page (services/workflows.py)
-export type WorkflowStep = { id: string; type: string; label: string; who: string; note: string };
+export type WorkflowStep = {
+  id: string; type: string; label: string; who: string; note: string;
+  /** The part (small workflow) it belongs to; what it needs before it and gives after it, beyond its kind's. */
+  part?: string; needs?: string[]; gives?: string[];
+  /** type "link": a whole workflow used as a part. In a checked part, the steps of a linked one carry where they come from. */
+  link?: string; from?: string; within?: string; link_id?: string;
+};
+export type WorkflowFact = { fact: string; label: string; state?: "earlier" | "before" | "later"; by?: string };
+export type WorkflowPart = { name: string; link: string | null; link_id: string | null; steps: WorkflowStep[]; needs: WorkflowFact[]; gives: WorkflowFact[] };
+export type WorkflowCheck = { ok: boolean; problem: string; parts: WorkflowPart[]; starts_with: WorkflowFact[]; gives: WorkflowFact[]; gates: WorkflowGates };
 export type WorkflowStepType = {
   type: string; label: string; who: string; repeat: boolean; does: string; required?: boolean; enforced?: boolean;
   /** The workflow a step comes from ("Common steps" for the shared ones), and that workflow's group. */
   source?: string; group?: string;
+  /** What a step of this kind needs done before it, and gives to the steps after it. */
+  needs?: string[]; gives?: string[];
 };
 export type WorkflowGates = { pay_before_consult?: boolean; pay_before_services?: boolean; pay_at_end?: boolean; pharmacy_check?: boolean };
 export type WorkflowRules = { required: string[]; first: string | null; last: string | null; order: [string, string, string][] };
@@ -3732,6 +3744,8 @@ export type WorkflowProcess = {
   gates: WorkflowGates; changed: boolean; default: WorkflowStep[]; enforced: boolean; summary: string; rules: WorkflowRules;
   /** This workflow's own steps (offered first), what a step does here, and the steps whose place Roy follows. */
   home: string[]; does: Record<string, string>; enforced_types: string[];
+  /** The saved steps checked: parts, needs and gives; the workflows that have this one as a part; this workflow's own needs/gives for a kind. */
+  check: WorkflowCheck; used_in: { key: string; name: string }[]; contracts: Record<string, [string[], string[]]>;
 };
 export type PackCounts = { added: number; updated: number; same: number; kept: number };
 export type PackRunResult = { key: string; version: string; dry_run: boolean; lists: Record<string, PackCounts> };
@@ -3742,7 +3756,7 @@ export type DataPack = {
 };
 export type SetupStep = { key: string; title: string; about: string; href: string; done: boolean };
 export type SetupStatus = { pending: boolean; name?: string; steps: SetupStep[] };
-export type WorkflowList = { processes: WorkflowProcess[]; catalog: WorkflowStepType[]; groups: string[]; created?: string };
+export type WorkflowList = { processes: WorkflowProcess[]; catalog: WorkflowStepType[]; groups: string[]; facts: string[]; created?: string };
 
 // Specialist Clinics > Clinic templates (services/clinic_templates.py)
 export type ClinicField = {

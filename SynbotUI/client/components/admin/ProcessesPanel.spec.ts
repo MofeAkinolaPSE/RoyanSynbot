@@ -53,3 +53,16 @@ describe("Steps from every workflow", () => {
     expect(mine.map((s) => s.label)).toEqual(["Booking bloods", "Counselling"]);
   });
 });
+
+describe("Parts of a workflow", () => {
+  it("reads the parts from the steps, and adds a step at the end of a part but before the last step", async () => {
+    const { partsOf, addToPart } = await import("./ProcessesPanel");
+    const p = (type: string, part?: string) => ({ ...st(type), part });
+    const d = [p("register", "Arrival"), p("pay", "Arrival"), p("consult", "Doctor"), { ...st("link"), link: "x", label: "Our triage" }, p("checkout", "Doctor")];
+    expect(partsOf(d).map((x) => [x.name, x.steps.length, x.link ?? ""])).toEqual([["Arrival", 2, ""], ["Doctor", 1, ""], ["Our triage", 1, "x"], ["Doctor", 1, ""]]);
+    const n = addToPart([p("register", "A"), p("consult", "B"), p("checkout", "B")], st("services"), "B", "checkout");
+    expect(n.map((x) => x.type)).toEqual(["register", "consult", "services", "checkout"]);
+    expect(n[2].part).toBe("B");
+    expect(addToPart([p("register", "A")], st("custom"), "New", null).map((x) => x.part)).toEqual(["A", "New"]);
+  });
+});
