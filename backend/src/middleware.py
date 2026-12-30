@@ -98,10 +98,20 @@ _AUDITOR_WRITE_OK = ("/auth", "/token", "/refresh", "/logout", "/chat", "/thread
 _MARKETING_WRITE_OK = (*_AUDITOR_WRITE_OK, "/radiology/scancare/referrers", "/radiology/scancare/rebate-settings")
 
 
+# Scancare Accounts (client, 30 Dec 2026) keeps Scancare's books: an account that is only Scancare's writes in Roy Books
+# (where fin.context keeps it to Scancare's company) and nowhere else.
+_SCANCARE_ACCOUNTS_WRITE_OK = (*_AUDITOR_WRITE_OK, "/fin/")
+
+
 def _assert_not_read_only(request: Request, payload: dict) -> None:
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
     roles = {str(r).lower() for r in (payload.get("roles") or [])}
+    if "scancare_accounts" in roles and roles <= {"scancare_accounts", "scancare_marketing", "radiology", "viewer"} \
+            and not request.url.path.startswith(_SCANCARE_ACCOUNTS_WRITE_OK) \
+            and not ("scancare_marketing" in roles and request.url.path.startswith(_MARKETING_WRITE_OK)) \
+            and not ("radiology" in roles):
+        raise HTTPException(status_code=403, detail="Scancare Accounts keeps Scancare's books; this is done by another role")
     if "scancare_marketing" in roles and roles <= {"scancare_marketing", "viewer"} and not request.url.path.startswith(_MARKETING_WRITE_OK):
         raise HTTPException(status_code=403, detail="Scancare Marketing keeps the referring doctors and rebates; this is done by another role")
     if "auditor" in roles and roles <= _READ_ONLY_ROLES and not request.url.path.startswith(_AUDITOR_WRITE_OK):

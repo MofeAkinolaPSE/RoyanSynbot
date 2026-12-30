@@ -96,6 +96,10 @@ export type NavItem = {
 // by Sidebar.tsx for nav visibility and by tour-config.ts for the role-based walkthrough,
 // so the two can never drift apart.
 // Every page, defined once. NAV_ITEMS (below) arranges them into the sidebar's folders.
+// Someone who is only Scancare's (Scancare Accounts, with at most Scancare's other roles) opens the Roy Books pages in
+// Scancare's books, from Scancare Books, but the hospital's Finance folder stays out of their menu (client, 30 Dec 2026).
+const SCANCARE_ONLY = ["scancare_accounts", "scancare_marketing", "radiology", "viewer"];
+
 const PAGES: NavItem[] = [
   {
     label: "ROY Workstation",
@@ -308,15 +312,24 @@ const PAGES: NavItem[] = [
     label: "Scancare referring doctors",
     icon: ScanLine,
     href: "/hospital/scancare/doctors",
-    roles: ["admin", "ops", "nurse", "doctor", "radiology", "scancare_marketing", "management"],
+    roles: ["admin", "ops", "nurse", "doctor", "radiology", "scancare_marketing", "management", "scancare_accounts"],
     tourDescription: "The doctors who send clients to Scancare: their details, the rebate percentage, and what each is owed.",
   },
   {
     label: "Scancare Billing & Cashier",
     icon: Receipt,
     href: "/hospital/scancare-billing",
-    roles: ["admin", "ops", "radiology", "management", "cashier", "finance", "auditor"],
+    roles: ["admin", "ops", "radiology", "management", "cashier", "finance", "auditor", "scancare_accounts"],
     tourDescription: "Scancare's own cashier, the same page as the hospital's: find a client, receive and confirm payments, see what each bill is for and what has been done, and count the day's takings. Scancare's bills and money stay apart from the hospital's.",
+  },
+  // Scancare's books in the Scancare folder, for Scancare's accountant (client, 30 Dec 2026: "Scancare Books should also be
+  // under Scancare... he doesn't need to have access to Royan data"). Who may open which company's books is on User Access.
+  {
+    label: "Scancare Books",
+    icon: BookOpen,
+    href: "/finance/books?company=SCN",
+    roles: ["auditor", "admin", "finance", "management", "scancare_accounts"],
+    tourDescription: "Scancare's own books in Roy Books: its sales and receipts, suppliers, bank, ledger, statements and month-end close, apart from the hospital's and Urology's.",
   },
   {
     label: "Surgical Theatre",
@@ -490,20 +503,20 @@ const PAGES: NavItem[] = [
     tourEssential: true,
     children: [
       { label: "Roy Books (Royan Hospital)", href: "/finance/books?company=RHL", roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Scancare Books",          href: "/finance/books?company=SCN", roles: ["auditor", "admin", "finance", "management"] },
+      { label: "Scancare Books",          href: "/finance/books?company=SCN", roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
       { label: "Billing & Cashier",       href: "/finance/books/billing",    roles: ["auditor", "hmo", "cashier", "admin", "finance"] },
-      { label: "Receivables (Patients & HMOs)", href: "/finance/books/sales", roles: ["auditor", "cashier", "hmo", "admin", "finance", "management"] },
+      { label: "Receivables (Patients & HMOs)", href: "/finance/books/sales", roles: ["auditor", "cashier", "hmo", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
       { label: "HMO Desk & Coverage",     href: "/hospital/hmo",             roles: ["auditor", "hmo", "admin", "finance", "management"] },
       { label: "Credit Control & Alerts", href: "/finance/ar",               roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Purchases & Payables",    href: "/finance/books/purchases",  roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Stock & Pharmacy Valuation", href: "/finance/books/stock",   roles: ["auditor", "store", "admin", "finance", "management", "pharmacist", "quality_assurance"] },
-      { label: "Banking",                 href: "/finance/books/banking",    roles: ["auditor", "admin", "finance", "management"] },
+      { label: "Purchases & Payables",    href: "/finance/books/purchases",  roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Stock & Pharmacy Valuation", href: "/finance/books/stock",   roles: ["auditor", "store", "admin", "finance", "management", "pharmacist", "quality_assurance", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Banking",                 href: "/finance/books/banking",    roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
       { label: "Imprest (petty cash)",    href: "/finance/books/imprest",    roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Journals & Ledger",       href: "/finance/books/ledger",     roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Financial Statements",    href: "/finance/books/statements", roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Report Center",           href: "/finance/books/reports",    roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Fixed Assets",            href: "/finance/books/assets",     roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Close & Controls",        href: "/finance/books/close",      roles: ["auditor", "admin", "finance", "management"] },
+      { label: "Journals & Ledger",       href: "/finance/books/ledger",     roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Financial Statements",    href: "/finance/books/statements", roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Report Center",           href: "/finance/books/reports",    roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Fixed Assets",            href: "/finance/books/assets",     roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
+      { label: "Close & Controls",        href: "/finance/books/close",      roles: ["auditor", "admin", "finance", "management", "scancare_accounts"], hideFor: SCANCARE_ONLY },
       { label: "Fee Schedule",            href: "/admin/fee-schedule",       roles: ["admin", "finance"] },
       { label: "Payment Gateway",         href: "/admin/payments",           roles: ["admin", "finance"] },
       { label: "Setup",                   href: "/finance/books/setup",      roles: ["admin", "finance", "management"] },
@@ -727,9 +740,10 @@ const SECTIONS: NavItem[] = [
     { entitlement: "clinical_followup_access", tourEssential: true }),
   // Scancare in one place: its imaging work and its own cashier (client, 17 Dec 2026)
   folder("Scancare", ScanLine,
-    "Everything Scancare: the imaging worklist, reports, referring doctors and their rebates, and Scancare's own billing and cashier.",
+    "Everything Scancare: the imaging worklist, reports, referring doctors and their rebates, Scancare's own billing and cashier, and Scancare Books.",
     [child("Scancare (Radiology)", { label: "Scans & worklist" }), child("Scancare patients referred", { label: "Patients referred" }),
-     child("Scancare referring doctors", { label: "Referring doctors & rebates" }), child("Scancare Billing & Cashier", { label: "Billing & cashier" })], { tourEssential: true }),
+     child("Scancare referring doctors", { label: "Referring doctors & rebates" }), child("Scancare Billing & Cashier", { label: "Billing & cashier" }),
+     child("Scancare Books")], { tourEssential: true }),
   { ...page("Finance"), children: financeChildren.filter((c) => !FRONT_OF_HOUSE_MONEY.includes(c.href)) },
   page("HR"),
 

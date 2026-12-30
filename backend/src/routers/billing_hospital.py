@@ -192,6 +192,20 @@ def _get_bill(bill_id: int) -> dict:
     return result.data[0]
 
 
+def _scancare_entity(user: dict) -> Optional[str]:
+    """Scancare's company, for an account that is Scancare's accountant and nothing of the hospital's
+    (fin.company_access.scancare_only): its bill lists, claims and totals are Scancare's, whatever is asked for."""
+    from src.fin import company_access
+    if not company_access.scancare_only(user.get("roles") or []):
+        return None
+    from src.services import companies as co
+    return co.running("imaging")
+
+
+def _entity_for(user: dict, entity: Optional[str]) -> Optional[str]:
+    return _scancare_entity(user) or entity
+
+
 def _total_from_bill(bill: dict) -> float:
     if bill.get("subtotal") is not None:
         return _num(bill.get("subtotal"))
@@ -427,6 +441,7 @@ def list_bills(
     # status=hmo_to_sign: HMO bills with nothing for the patient to pay, until they sign the claims form.
     # Roy's own bills only: Hope's import (259k+ rows) must never crowd out or pass for a bill to act on.
     # status=hmo_signed / hmo_all: the HMO Claims tab. private_only: the Bills tab, what patients pay (client, 18 Dec 2026).
+    entity = _entity_for(user, entity)
     hmo = status[4:] if status in ("hmo_to_sign", "hmo_signed", "hmo_all") else None
     if status and status != "open" and not hmo and status not in BILL_STATUS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
@@ -660,6 +675,13 @@ def list_pending_discounts(user=Depends(verify_jwt)):
 
 @router.get("/bills/{bill_id}")
 def get_bill(bill_id: int, user=Depends(verify_jwt)):
+    own = _scancare_entity(user)
+    if own:
+        from src.fin.db import q1 as _q1, tx as _tx
+        with _tx() as conn:
+            e = (_q1(conn, "SELECT COALESCE(entity, royan_main_company()) AS e FROM royan_billing WHERE id = %s", (bill_id,)) or {}).get("e")
+        if e and e != own:
+            raise HTTPException(status_code=403, detail="Only Scancare's bills are open to this account")
     bill = _bill_with_amounts(_get_bill(bill_id))
     payments = db.table(TABLE_PAYMENTS).select("*").eq("billing_id", bill_id).order("received_at", desc=True).execute()
     claims = db.table(TABLE_INSURANCE_CLAIMS).select("*").eq("billing_id", bill_id).execute()
@@ -1483,6 +1505,7 @@ def list_claims(
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
+    entity = _entity_for(user, entity)
     query = db.table(TABLE_INSURANCE_CLAIMS).select("*").order("submitted_at", desc=True).limit(limit)
     if entity:
         from src.fin.db import q as _q, tx as _tx
@@ -1611,6 +1634,7 @@ def billing_stats(
     had vanished. Same scope in, same scope out."""
     from src.fin.db import tx as _tx
     from src.services import cashier_list
+    entity = _entity_for(user, entity)
     with _tx() as conn:
         return cashier_list.stats(conn, entity.upper() if entity else None)
 

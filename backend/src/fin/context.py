@@ -27,6 +27,13 @@ ROLE_PERMISSIONS = {
         "inventory.*", "banking.*", "assets.*", "budget.*", "reports.*",
         "controls.*", "finance.period.close", "migration.*",
     },
+    # Scancare's accountant (client, 30 Dec 2026): the same bookkeeping as finance, only ever in Scancare's books
+    # (company_access.allowed caps a Scancare-only account to Scancare's company).
+    "scancare_accounts": {
+        "*.view", "accounting.*", "sales.*", "receivables.*", "payables.*",
+        "inventory.*", "banking.*", "assets.*", "budget.*", "reports.*",
+        "controls.*", "finance.period.close",
+    },
     "management": {
         "*.view", "reports.*", "accounting.journal.approve", "sales.credit.override",
         "inventory.adjustment.approve", "finance.period.close", "finance.period.reopen",

@@ -24,17 +24,42 @@ def main_books() -> str:
 def page(code: str) -> str:
     return f"/finance/books?company={code}"
 BOTH_BY_ROLE = {"admin", "management"}
+# Scancare's accountant (client, 30 Dec 2026: "he doesn't need to have access to Royan data, just Scancare"). An account
+# holding Scancare Accounts and nothing beyond Scancare's own roles opens Scancare's books only, whatever was ticked.
+SCANCARE_ONLY_ROLES = {"scancare_accounts", "scancare_marketing", "radiology", "viewer"}
+
+
+def scancare_only(roles: Iterable[str]) -> bool:
+    r = {str(x).lower() for x in roles or []}
+    return "scancare_accounts" in r and r <= SCANCARE_ONLY_ROLES
+
+
+def scancare_books() -> Optional[str]:
+    """Scancare's books code (the company that runs imaging), when it keeps books of its own."""
+    from src.services import companies as co
+    code = co.books_code(co.running("imaging"))
+    return code if code in books_companies() else None
 
 
 def default_for(roles: Iterable[str]) -> List[str]:
-    """Until somebody decides: the hospital's books, and both for the admin and management."""
-    return books_companies() if {str(r).lower() for r in roles or []} & BOTH_BY_ROLE else [main_books()]
+    """Until somebody decides: the hospital's books, and both for the admin and management; Scancare's for its accountant."""
+    r = {str(x).lower() for x in roles or []}
+    if r & BOTH_BY_ROLE:
+        return books_companies()
+    scn = scancare_books() if "scancare_accounts" in r else None
+    if scancare_only(r):
+        return [scn] if scn else []
+    return [main_books()] + ([scn] if scn and scn != main_books() else [])
 
 
 def allowed(conn, user_id: str, roles: Iterable[str]) -> List[str]:
     r = q1(conn, "SELECT books_companies FROM royan_users WHERE id::text=%s", (str(user_id),))
     given = (r or {}).get("books_companies")
-    return default_for(roles) if given is None else [c for c in books_companies() if c in given]
+    out = default_for(roles) if given is None else [c for c in books_companies() if c in given]
+    if scancare_only(roles):
+        scn = scancare_books()
+        return [c for c in out if c == scn] or ([scn] if scn else [])
+    return out
 
 
 def allowed_for(user: Dict[str, Any]) -> List[str]:

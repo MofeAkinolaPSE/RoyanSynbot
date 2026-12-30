@@ -387,6 +387,28 @@ const DAYS: Record<string, DayStep[]> = {
     HELP,
   ],
 
+  // ── Scancare's accountant (client, 30 Dec 2026): Scancare's books and bills only ──
+  scancare_accounts: [
+    {
+      title: "Scancare Books",
+      href: "/finance/books?company=SCN",
+      body: "Scancare's own books, in the Scancare folder of the menu: income and costs, sales and receipts, suppliers, the bank, the ledger, statements and the month-end close. Only Scancare's: the hospital's and Urology's books are not open to this account.",
+      points: ["The tabs along the top (Receivables, Purchases, Banking, Ledger, Statements...) all stay in Scancare's books."],
+    },
+    {
+      title: "Scancare's bills and takings",
+      href: "/hospital/scancare-billing",
+      body: "Scancare Billing & cashier: every Scancare bill, what has been paid and the day's takings. Only Scancare's bills open here.",
+    },
+    {
+      title: "What the referring doctors are owed",
+      href: "/hospital/scancare/doctors",
+      body: "Referring doctors & rebates: each doctor's rebate and what is owed for the days you choose.",
+    },
+    WORKSPACE,
+    HELP,
+  ],
+
   // ── Scancare (radiology) ─────────────────────────────────────────────────────
   radiology: [
     {

@@ -55,6 +55,7 @@ keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, mi
   - **Clinical Services**: Lab & Diagnostics, Surgical Theatre, Specialist Clinics, MCH / OB-GYN, Immunization. **Scancare (Radiology)** is its own entry.
   - **Department Stores**: Overview, Laboratory, Immunization, Urology, Ward, Theatre, Physiotherapy, Central stores.
   - **Finance**: Roy Books (Royan Hospital), Scancare Books, Receivables, Credit Control, Purchases & Payables, Stock & Pharmacy Valuation, Banking, Journals & Ledger, Financial Statements, Report Center, Fixed Assets, Close & Controls, Fee Schedule, Payment Gateway, Setup, Requests from departments.
+  - **Scancare**: Scans & worklist, Patients referred, Referring doctors & rebates, Billing & cashier, **Scancare Books**.
   - **HR**.
   - **Management**: Executive Overview, Admin Dashboard, Clinical Data Explorer. **Hospital Calendar** is its own entry.
   - **My Workspace**: doctors see **My Dashboard**, nurses **Nursing Station**, everyone else **Tasks, inbox & messages**; plus **Requests to finance**, **Appointments** and **My Schedule**.
@@ -914,6 +915,7 @@ keywords: user access, sign in with username, username login, login with usernam
 - **Automatic sign-out**: after 20 minutes without use Roy asks **Are you still there?**, then signs the person out. Change the time, or choose **Never**, at **Sign people out when nobody has used Roy for** on User Access. The signing tablet stays signed in.
 - **Sign in with the username alone**: User Access > **Edit** > **Signing in**. Switched on, that person may type just the part of their email before the @ on the sign-in page (the password stays the same); everyone else signs in with their email. Two people with the same username cannot both have it.
 - **Finance books**: User Access > **Edit** > **Finance books** has a switch for **Roy Books** and one for **Scancare Books**. A person sees and can switch to only the books that are on. Until you change it, admin and management have both and everyone else has Roy Books only.
+- **Scancare's accountant** (30 Dec 2026): give the role **Scancare Accounts** on User Access (on its own, or with Scancare's other roles). They get **Scancare Books** in the **Scancare** folder (ledger, receivables, payables, banking, statements, close, all in Scancare's books), Scancare's **Billing & cashier** and the referring doctors' rebates. Royan's and Urology's books cannot be opened, whatever is ticked under Finance books; only Scancare's bills open; and they record only in Scancare Books. Someone who also holds Finance keeps the hospital's pages as well.
 
 ## Administration: system tools
 id: admin-tools
