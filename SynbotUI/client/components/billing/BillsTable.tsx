@@ -2,7 +2,7 @@ import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { useState } from "react";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
-import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, FileSignature, ReceiptText } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, FileSignature, ReceiptText, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Mrn } from "@/components/shared/Mrn";
@@ -153,6 +153,7 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
           const main = parts.find((x) => Number(x.outstanding ?? 0) > 0) ?? parts[0];
           const hmo = b.payer_type === "hmo" || b.payer_type === "staff";
           const seen = [b.seen_at ?? (b.care_type === "ipd" ? "Inpatient" : b.care_type ? "Outpatient" : null), b.queue_number].filter(Boolean).join(" · ");
+          const onCard = Number(b.on_card ?? parts.find((x) => Number(x.on_card) > 0)?.on_card ?? 0);
           return (
             <TableRow key={b.id} className="cursor-pointer hover:bg-muted" onClick={() => onTab && onMonthly ? onMonthly(b.patient_id) : onOpen(main, false)}>
               <TableCell className="text-xs">
@@ -160,6 +161,11 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                 {b.patient_mrn && <p className="font-mono text-muted-foreground"><Mrn v={b.patient_mrn} /></p>}
                 <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
+                {onCard > 0 && (
+                  // money on the patient's card, seen before the bill is opened (cashier, 30 Dec 2026)
+                  <p className="mt-0.5"><span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/10 px-2 py-0.5 font-semibold text-emerald-800 dark:text-emerald-300" data-tour-id="bills-on-card">
+                    <Wallet className="h-3 w-3" /> {naira(onCard)} on the card</span></p>
+                )}
                 {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
                 {b.pay_after_care && <p><PayAfterCareTag /></p>}
                 {b.pays_privately && <p><PaysPrivatelyTag hmo={b.hmo_on_file} /></p>}

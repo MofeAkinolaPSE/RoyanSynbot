@@ -31,6 +31,7 @@ import { BooksShell } from "@/components/books/BooksShell";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
 import { BillsTable } from "@/components/billing/BillsTable";
+import { HopeCardsToCheck } from "@/components/billing/HopeCardCheck";
 import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
 import { ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { Input } from "@/components/ui/input";
@@ -455,6 +456,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
           {!patientIdFilter && <TabsTrigger value="refunds" className="gap-1.5" data-tour-id="billing-refunds-tab">
             Refunds{refundCount > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{refundCount}</span>}
           </TabsTrigger>}
+          {!patientIdFilter && !scancare && !urology && <TabsTrigger value="hope-cards" data-tour-id="billing-hope-cards-tab">Old Hope cards</TabsTrigger>}
           {!patientIdFilter && canSetPrices && <TabsTrigger value="prices" className="gap-1.5">
             Prices to set{(missing.data?.count ?? 0) > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{missing.data!.count}</span>}
           </TabsTrigger>}
@@ -684,6 +686,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
           <CashierDayPanel />
         </TabsContent>
         {canSetPrices && <TabsContent value="prices"><PricesToSet /></TabsContent>}
+        {!scancare && !urology && <TabsContent value="hope-cards">{tab === "hope-cards" && <HopeCardsToCheck onOpenPatient={(mrn) => navigate(`/hospital/patients/${mrn}`)} />}</TabsContent>}
       </Tabs>
 
       {scancare && <WalkInBill open={!!scancareWalkIn} initialClient={scancareWalkIn === true ? null : scancareWalkIn}

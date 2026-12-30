@@ -538,7 +538,8 @@ def create_receipt(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
                     'WARNING',%s,'ACCEPTED',%s)""",
            (ctx.entity_id, r["id"], number, f"Reference {reference} also used on {dup['receipt_number']}", ctx.actor_id))
     ar = rules.ar_account(conn, ctx.entity_id, c["id"])
-    jl = [{"account_id": bank["gl_account_id"], "debit": amount, "customer_id": c["id"],
+    # debit_account_id: credit carried over from before Roy (a Hope card balance), not money in the bank today
+    jl = [{"account_id": data.get("debit_account_id") or bank["gl_account_id"], "debit": amount, "customer_id": c["id"],
            "description": f"{c['name']} {reference or ''}".strip()}]
     if wht > 0:
         jl.append({"account_id": rules.account(conn, ctx.entity_id, "WHT_SUFFERED")["id"], "debit": wht,

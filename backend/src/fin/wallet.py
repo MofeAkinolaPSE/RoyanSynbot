@@ -54,18 +54,18 @@ def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[st
                               r.id AS receipt_id, r.receipt_number, r.source_type, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
                        FROM fin_customer_receipts r
                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED'
-                         AND (r.source_type='WALLET_TOPUP' OR r.amount + r.wht_amount - r.amount_allocated > 0)
+                         AND (r.source_type IN ('WALLET_TOPUP', 'HOPE_CARD') OR r.amount + r.wht_amount - r.amount_allocated > 0)
                        ORDER BY r.receipt_date DESC, r.id DESC LIMIT %s""", (entity_id, cid, limit))
     spends = q(conn, """SELECT a.created_at::date AS on, a.amount, i.invoice_number, i.source_id AS bill_id
                         FROM fin_ar_allocations a
                         JOIN fin_customer_receipts r ON r.id = a.source_id AND a.source_type='RECEIPT'
                         JOIN fin_sales_invoices i ON i.id = a.invoice_id
-                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED' AND r.source_type='WALLET_TOPUP'
+                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED' AND r.source_type IN ('WALLET_TOPUP', 'HOPE_CARD')
                         ORDER BY a.created_at DESC LIMIT %s""", (entity_id, cid, limit))
     entries: List[Dict[str, Any]] = []
     for r in loads:
-        own = r["source_type"] == "WALLET_TOPUP"
-        entries.append({"on": str(r["on"]), "kind": "load", "left_over": not own, "amount": str(money(r["amount"] if own else r["unapplied"])),
+        own = r["source_type"] in ("WALLET_TOPUP", "HOPE_CARD")
+        entries.append({"on": str(r["on"]), "kind": "load", "left_over": not own, "hope": r["source_type"] == "HOPE_CARD", "amount": str(money(r["amount"] if own else r["unapplied"])),
                         "method": r.get("method"), "reference": r.get("reference"),
                         "note": r.get("notes"), "document": r.get("receipt_number"), "receipt_id": str(r["receipt_id"])})
     for sp in spends:
@@ -119,6 +119,8 @@ def correct_method(conn, ctx, receipt_id: str, method: str) -> Optional[Dict[str
         return None
     if r["status"] != "POSTED":
         raise FinError("INVALID_STATE_TRANSITION", "This receipt is void")
+    if r.get("source_type") == "HOPE_CARD":
+        raise FinError("INVALID_STATE_TRANSITION", "This is a Hope card balance brought over: no money was received, so it has no payment method")
     bank_id, new = _bank_account_for_method(conn, ctx.entity_id, method), _receipt_method(method)
     journal = r["journal_id"]
     if str(bank_id) != str(r["bank_account_id"]) and journal:
@@ -161,6 +163,30 @@ def topup(conn, ctx, patient_id: Any, amount: Any, method: str = "cash",
         "confirm_duplicate": True,
         "source_type": "WALLET_TOPUP",
         "source_id": f"wallet-{patient_id}-{dt.datetime.utcnow().timestamp()}",
+    })
+    return {"receipt": receipt, "balance": str(balance(conn, ctx.entity_id, patient_id))}
+
+
+def carry_over(conn, ctx, patient_id: Any, amount: Any, note: str) -> Dict[str, Any]:
+    """Money a patient still had on their Hope card, confirmed by staff (client, 30 Dec 2026), put on the Roy card: an
+    on-account receipt like a top-up, but against opening balance equity, as no money is received today. It is not in
+    the cashier's day (source HOPE_CARD), and voiding the receipt takes it off again."""
+    amt = money(amount)
+    if amt <= 0:
+        raise invalid("The amount must be more than nothing")
+    from src.fin import rules
+    obe = rules.account(conn, ctx.entity_id, "OPENING_BALANCE_EQUITY")
+    try:
+        bank_id = _bank_account_for_method(conn, ctx.entity_id, "other")
+    except FinError:
+        row = q1(conn, "SELECT id FROM fin_bank_accounts WHERE legal_entity_id = %s ORDER BY id LIMIT 1", (ctx.entity_id,))
+        if not row:
+            raise
+        bank_id = row["id"]
+    receipt = sales.create_receipt(conn, ctx, {
+        "customer_id": customer_id_for(conn, patient_id), "receipt_date": dt.date.today(), "method": "OTHER",
+        "bank_account_id": bank_id, "debit_account_id": obe["id"], "amount": amt, "reference": None,
+        "notes": note[:500], "allocations": [], "source_type": "HOPE_CARD", "source_id": f"hope-card-{patient_id}",
     })
     return {"receipt": receipt, "balance": str(balance(conn, ctx.entity_id, patient_id))}
 

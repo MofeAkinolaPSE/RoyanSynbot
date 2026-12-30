@@ -14,6 +14,7 @@ import { books, naira } from "@/lib/books-api";
 import { PaymentMethodFix, methodName } from "@/components/billing/PaymentMethodFix";
 import { chequeAgain } from "@/components/billing/billing-shared";
 import { cn } from "@/lib/utils";
+import { HopeCardCheck } from "@/components/billing/HopeCardCheck";
 
 const LOAD_METHODS: [string, string][] = [
   ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS / card"], ["cheque", "Cheque"],
@@ -21,7 +22,7 @@ const LOAD_METHODS: [string, string][] = [
 
 interface WalletData {
   balance: string;
-  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string; receipt_id?: string; left_over?: boolean }[];
+  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string; receipt_id?: string; left_over?: boolean; hope?: boolean }[];
 }
 
 /**
@@ -76,6 +77,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        <HopeCardCheck patientId={patientId} onChanged={onChanged} />
         <div className="rounded-md border bg-muted/40 px-3 py-2">
           <p className="text-xs text-muted-foreground">Available balance</p>
           <p className="text-2xl font-bold">{isLoading ? "…" : naira(balance)}</p>
@@ -134,7 +136,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                       ? <ArrowDownCircle className="h-3.5 w-3.5 shrink-0 text-green-600" />
                       : <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
                     <span className="min-w-0 flex-1 truncate">
-                      {e.left_over ? "Left over from a bill payment" : e.kind === "load" ? `Loaded${e.method ? `, ${methodName(e.method)}` : ""}` : "Paid bill"}
+                      {e.hope ? "Brought over from the Hope card" : e.left_over ? "Left over from a bill payment" : e.kind === "load" ? `Loaded${e.method ? `, ${methodName(e.method)}` : ""}` : "Paid bill"}
                       {e.document ? ` · ${e.document}` : ""}
                       {e.reference ? ` · ${e.reference}` : ""}
                     </span>
@@ -142,8 +144,8 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                     <span className={cn("shrink-0 font-medium", e.kind === "load" ? "text-green-600" : "text-blue-600")}>
                       {e.kind === "load" ? "+" : "−"}{naira(e.amount)}
                     </span>
-                    {e.kind === "load" && !e.left_over && e.receipt_id && <PaymentMethodFix kind="deposit" id={e.receipt_id} method={e.method} />}
-                    {e.kind === "load" && !e.left_over && e.receipt_id && (
+                    {e.kind === "load" && !e.left_over && !e.hope && e.receipt_id && <PaymentMethodFix kind="deposit" id={e.receipt_id} method={e.method} />}
+                    {e.kind === "load" && !e.left_over && !e.hope && e.receipt_id && (
                       <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => printReceipt(e.receipt_id!)}><Printer className="h-3 w-3" /> Receipt</Button>
                     )}
                   </li>
