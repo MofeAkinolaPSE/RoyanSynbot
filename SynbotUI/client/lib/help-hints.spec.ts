@@ -1,7 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { HELP_HINTS, getHelpHint } from "./help-hints";
+
+// every test here reads the whole client: alone it takes a few seconds, past the 5s default under the full suite
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * Hints fail silently in both directions: a hint nothing mounts is invisible,

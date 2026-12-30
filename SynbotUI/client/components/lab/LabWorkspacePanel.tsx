@@ -21,7 +21,7 @@ import {
   Lock, User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
   History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
-import { ViewReportButton } from "@/components/reports/ResultReport";
+import { PickBox, PrintTogetherBar, ViewReportButton } from "@/components/reports/ResultReport";
 import { historyDate } from "@/components/shared/DepartmentHistory";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
@@ -117,6 +117,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const [tab, setTabNow] = useState(initialTab ?? "detail");
   const [pastVisit, setPastVisit] = useState<number | null>(null);     // an earlier visit opened from the History tab
   const [allPast, setAllPast] = useState(false);
+  const [pickedPast, setPickedPast] = useState<string[]>([]);       // earlier results ticked to print as one report (30 Dec 2026)
 
   const [collectForm, setCollectForm] = useState({ ...emptyCollect });
   const [sendOutForm, setSendOutForm] = useState({ ...emptySendOut });
@@ -178,6 +179,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
     enabled: tab === "history" && !!order.patient_id,
   });
   const patientHistory: any[] = (historyData?.history ?? []).filter((h: any) => String(h.id) !== orderId);
+  useEffect(() => { setPickedPast([]); }, [order.patient_id]);
+  const printablePast = patientHistory.filter((h: any) => h.has_result !== false);
+  const pastDay = String(printablePast[0]?.ordered_at ?? "").slice(0, 10);
+  const pastSameDay = pastDay ? printablePast.filter((h: any) => String(h.ordered_at ?? "").startsWith(pastDay)) : [];
 
   // Entering a result (new, edit or amend): the report lines. A new result starts from the test's template (built from
   // Hope's history - investigation, units and normal range filled in and locked) so the lab only types values; an edit
@@ -936,6 +941,12 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                     {patientHistory.length === 0 ? (
                       <p className="text-xs text-muted-foreground">No other resulted lab tests for this patient.</p>
                     ) : (
+                      <>
+                      {printablePast.length > 1 && (
+                        <PrintTogetherBar picked={pickedPast} onClear={() => setPickedPast([])}
+                          quick={pastSameDay.length > 1 ? { label: `Tick the ${pastSameDay.length} from ${historyDate(pastSameDay[0].ordered_at).split(",")[0]}`,
+                            onPick: () => setPickedPast(pastSameDay.map((h: any) => String(h.id))) } : null} />
+                      )}
                       <ul className="divide-y rounded-md border">
                         {(allPast ? patientHistory : patientHistory.slice(0, 12)).map((h: any) => (
                           <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
@@ -943,11 +954,16 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                             <span className="min-w-0 flex-1">{h.test_name || "Lab test"}{h.is_critical && <Badge variant="outline" className="ml-1.5 border-red-500/40 text-xs text-red-700 dark:text-red-400">critical</Badge>}</span>
                             {h.has_result === false ? <span className="text-xs text-muted-foreground">No result was written{h.external_source ? " in Hope" : ""}</span>
                               : <ViewReportButton kind="lab" orderIds={[h.id]} className="h-7 text-xs" />}
+                            {h.has_result !== false && printablePast.length > 1 && (
+                              <PickBox checked={pickedPast.includes(String(h.id))} className="m-0"
+                                onChange={(on) => setPickedPast((p) => (on ? [...p, String(h.id)] : p.filter((x) => x !== String(h.id))))} />
+                            )}
                             {h.encounter_id && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setPastVisit(Number(h.encounter_id))}>Whole visit</Button>}
                           </li>
                         ))}
                         {patientHistory.length > 12 && <li className="px-3 py-1.5 text-center"><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAllPast((v) => !v)}>{allPast ? "Show fewer" : `Show all ${patientHistory.length}`}</Button></li>}
                       </ul>
+                      </>
                     )}
                   </section>
                 </TabsContent>

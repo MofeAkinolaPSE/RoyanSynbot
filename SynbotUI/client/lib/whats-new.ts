@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-30.01", title: "Tick several lab results and print them at once", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor", "nurse", "receptionist"], href: "/hospital/lab", guide: "lab-print-several",
+    body: "Wherever a patient's lab results are listed (the lab panel's History tab, Past results, the patient's record > Orders), tick Print together on the ones you want, or Tick the N from <date> for the latest day's, then Print N together: one report, from one visit or several. In the report, Fit on fewer pages lets short tests share a page; Each test on its own page starts each test on a new sheet." },
   { date: "2026-12-29.97", title: "Lab: find TFT and E/U/Cr by their short names", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor"], href: "/hospital/lab",
     body: "Lab > Result templates: searching TFT, E/U/Cr, EUCR, U&E, LFT and the other usual short names now finds the test, shown beside its full name. Both tests always had their lines; the search only looked at the full names (THYROID FUNCTION TEST (T3,T4 AND TSH), ELECTROLYTES/UREA/CREATININE). The common tests now carry their short name in the catalogue, so a doctor typing TFT finds the test to order too, and T.F.T, TFTs, U&E and Serum EUCR open with the right lines." },
   { date: "2026-12-29.96", title: "A changed lab range reaches the results already written", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor"], href: "/hospital/lab",
