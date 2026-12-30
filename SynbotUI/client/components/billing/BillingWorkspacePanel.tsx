@@ -37,6 +37,7 @@ import { CorrectionPen } from "@/components/billing/CorrectionPen";
 import { VisitPayerSwitch } from "@/components/shared/VisitPayer";
 import { lineAmount, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
+import { HopeCardCheck } from "@/components/billing/HopeCardCheck";
 import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
 import { PayAfterCareButton, PayAfterCareTag } from "@/components/billing/PayAfterCare";
@@ -155,7 +156,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
 
   // Part cash, part POS or transfer (Scancare, 21 Dec 2026): null = one way
   const [ways, setWays] = useState<PaidWay[] | null>(null);
-  useEffect(() => { setWays(null); }, [billId, paymentFormOpen]);
+  const waysSet = useRef(false);      // card + the rest was chosen as the form opened: keep it
+  useEffect(() => { if (waysSet.current) { waysSet.current = false; return; } setWays(null); }, [billId, paymentFormOpen]);
 
   const [chequeBank, setChequeBank] = useState("");
   const paidOn = useRef<string | null>(null);     // a cheque confirmed for a second patient is paid again on the same bill
@@ -400,11 +402,21 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const [newMoney, setNewMoney] = useState(false);
   useEffect(() => { setNewMoney(false); }, [billId, paymentForm.payment_method, paymentFormOpen]);
   const askNew = cardUsable && (ways ? ways.every((w) => w.payment_method && w.payment_method !== "wallet") : ["cash", "pos", "transfer", "card"].includes(paymentForm.payment_method));
-  const payFromCard = () => {
+  // the card pays what it can; the rest is paid now by cash, POS or transfer, on the same receipt step (cashier, 30 Dec 2026)
+  const payFromCard = (rest = true) => {
     const all = walletBalance >= outstanding;
-    setWays(null); setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
-    setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
+    setPaymentFormOpen(true); setLater([]); setTab("payments");
+    if (all || !rest) {
+      setWays(null); setHow(all ? "full" : "part");
+      setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
+    } else {
+      setHow("full"); setPaymentForm((f) => ({ ...f, payment_method: "", amount: "" }));
+      if (!paymentFormOpen) waysSet.current = true;
+      setWays([{ payment_method: "wallet", amount: String(walletBalance), reference: "" }, NO_WAY]);
+    }
   };
+  const cardShown = company(bill.entity).patient_card && !!bill.patient_id && walletBalance > 0;
+  const cardPays = cardShown && isOpen && outstanding > 0;
   const twice = cardUsable && !["void", "waived", "written_off"].includes(String(status))
     ? standingPayments.find((p: any) => !p.external_source && ["cash", "pos", "transfer", "card"].includes(p.payment_method) && Number(p.amount) > 0 && Number(p.amount) <= walletBalance + 0.001) : undefined;
   const fromCardMut = useMutation({
@@ -449,6 +461,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     {!company(bill.entity).is_main && <Badge variant="outline" className="text-xs">{company(bill.entity).short_name}</Badge>}
                     {bill.stage && <Badge variant="outline" className="text-xs capitalize">{bill.stage}</Badge>}
                     {bill.released_at && <Badge variant="outline" className="text-xs text-blue-600">Released</Badge>}
+                    {cardShown && (
+                      <button type="button" data-tour-id="bill-card-badge" onClick={() => (cardPays ? payFromCard() : setTab("account"))}
+                        title={cardPays ? "Pay from the card" : "Open the patient card"}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/25 dark:text-emerald-300">
+                        <Wallet className="h-3 w-3" /> {naira(walletBalance)} on the card
+                      </button>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Billed {elapsed(bill.billed_at)} ago</p>
                   {status === "void" && bill.void_reason && <p className="text-xs text-muted-foreground mt-1">Voided: {bill.void_reason}</p>}
@@ -561,6 +580,16 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <span className="min-w-0 flex-1">Check the items below. Anything wrong or missing: <b>Edit bill</b>.</span>
                       {company(bill.entity).cashier_edits && <Button size="sm" variant="outline" className="h-8 gap-1" disabled={!!editing} onClick={() => void editBill()}><Pencil className="h-3.5 w-3.5" /> Edit bill</Button>}
                       <Button size="sm" className="h-8" onClick={openReceive}>Receive {naira(outstanding)}</Button>
+                    </div>
+                  )}
+                  {company(bill.entity).patient_card && bill.patient_id && <HopeCardCheck compact patientId={bill.patient_id} onOpen={() => setTab("account")} />}
+                  {cardPays && items.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border-2 border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-sm" data-tour-id="bill-card-pay">
+                      <Wallet className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                      <span className="min-w-0 flex-1"><b>{naira(walletBalance)}</b> is on the patient's card.{" "}
+                        {walletBalance >= outstanding ? `It pays this bill; ${naira(walletBalance - outstanding)} stays on the card.` : `It pays ${naira(walletBalance)}; the patient pays the other ${naira(outstanding - walletBalance)} now, or tops up the card.`}</span>
+                      <Button size="sm" className="h-8 bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => payFromCard()}>
+                        {walletBalance >= outstanding ? `Pay ${naira(outstanding)} from the card` : `Card ${naira(walletBalance)} + the rest`}</Button>
                     </div>
                   )}
                   {stay && stay.more > 0 && (
@@ -793,9 +822,15 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" />{stay ? "Deposit (patient card)" : "Patient card"} <b className="tabular-nums">{naira(walletBalance)}</b>
                         {walletBalance > 0 && outstanding > 0 && <span className="text-xs text-muted-foreground">{walletBalance >= outstanding ? `${naira(walletBalance - outstanding)} left after this bill` : `${naira(outstanding - walletBalance)} still to pay after it`}</span>}
                       </span>
-                      {walletBalance > 0 && isOpen && outstanding > 0
-                        ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={payFromCard}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
-                        : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setTab("account")}>Open the card</Button>}
+                      <span className="flex flex-wrap gap-1.5">
+                        {walletBalance > 0 && isOpen && outstanding > 0 && (walletBalance >= outstanding
+                          ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => payFromCard()}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
+                          : <>
+                              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => payFromCard()}>Card + the rest now</Button>
+                              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => payFromCard(false)}>Card only, the rest later</Button>
+                            </>)}
+                        <Button size="sm" variant="ghost" className="h-7 text-xs" data-tour-id="billing-card-topup" onClick={() => setTab("account")}>{walletBalance > 0 ? "Top up the card" : "Load the card"}</Button>
+                      </span>
                     </div>
                   )}
                   {isOpen && (data?.with_pharmacy ?? []).length > 0 && (
@@ -887,7 +922,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       {askNew && (
                         <div className="space-y-2 rounded-md border-2 border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
                           <p><b>{naira(walletBalance)}</b> is already on the patient's card. Use it first.</p>
-                          <Button size="sm" onClick={payFromCard}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
+                          <Button size="sm" onClick={() => payFromCard()}>{walletBalance >= outstanding ? (stay ? "Use the deposit" : "Pay from the card") : "Card + the rest now"}</Button>
                           <label className="flex items-start gap-2 text-xs">
                             <input type="checkbox" className="mt-0.5" checked={newMoney} onChange={(e) => setNewMoney(e.target.checked)} />
                             <span>No, the patient is giving {naira(entered)} now, on top of what is on the card.</span>

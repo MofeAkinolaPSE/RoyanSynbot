@@ -487,6 +487,17 @@ def list_bills(
         rooms = rooms_of(conn, list({b["encounter_id"] for b in bills if b.get("care_type") == "ipd" and b.get("encounter_id")}))
         for b in bills:
             b["room"] = rooms.get(b.get("encounter_id"))
+        # money on the patient's card, on every bill it can pay, private or HMO (cashier, 30 Dec 2026): seen in the list
+        try:
+            from src.fin import wallet as _wallet
+            card = _wallet.balances(conn, list({b["patient_id"] for b in bills if b.get("patient_id")}))
+        except Exception as exc:
+            logger.warning("card balances for the bills list: %s", exc)
+            card = {}
+        for b in bills:
+            on = card.get(b.get("patient_id")) or 0.0
+            if on > 0.005 and companies.has(b.get("entity"), "patient_card"):
+                b["on_card"] = round(on, 2)
 
     return {"bills": bills, "count": len(bills)}
 
@@ -821,6 +832,56 @@ def add_on_bill(bill_id: int, payload: AddOnRequest, user=Depends(require_role("
                            "lines": [i["description"] for i in mine]}, user, "bill", new_id)
     invalidate_cache_tags("billing", "hospital", "executive", f"patient:{bill['patient_id']}")
     return {"ok": True, "bill": _bill_with_amounts(_get_bill(new_id)), "added_to": {"id": bill["id"], "bill_number": bill.get("bill_number")}}
+
+
+class HopeCardDecision(BaseModel):
+    amount: Optional[float] = Field(None, ge=0, description="bring over: what the patient still has (no more than Hope shows)")
+    reason: str = Field(..., min_length=3, max_length=500, description="how it was checked")
+
+
+def _hope_card(fn, *args):
+    from src.services import hope_card
+    try:
+        return fn(*args)
+    except hope_card.HopeCardError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.get("/patients/{patient_id}/hope-card")
+def hope_card_balance(patient_id: int, user=Depends(verify_jwt)):
+    """What Hope's card ledger leaves on this patient's card, to check before it counts (client, 30 Dec 2026)."""
+    from src.services import hope_card
+    return _hope_card(hope_card.summary, patient_id, user)
+
+
+@router.post("/patients/{patient_id}/hope-card/bring-over")
+def hope_card_bring_over(patient_id: int, payload: HopeCardDecision, user=Depends(verify_jwt)):
+    from src.services import hope_card
+    out = _hope_card(hope_card.bring_onto_card, patient_id, payload.amount or 0, payload.reason, user)
+    invalidate_cache_tags("billing", f"patient:{patient_id}")
+    return out
+
+
+@router.post("/patients/{patient_id}/hope-card/already-used")
+def hope_card_already_used(patient_id: int, payload: HopeCardDecision, user=Depends(verify_jwt)):
+    from src.services import hope_card
+    return _hope_card(hope_card.already_used, patient_id, payload.reason, user)
+
+
+@router.post("/patients/{patient_id}/hope-card/undo")
+def hope_card_undo(patient_id: int, payload: HopeCardDecision, user=Depends(verify_jwt)):
+    from src.services import hope_card
+    out = _hope_card(hope_card.undo, patient_id, payload.reason, user)
+    invalidate_cache_tags("billing", f"patient:{patient_id}")
+    return out
+
+
+@router.get("/hope-cards")
+def hope_cards_to_check(q: Optional[str] = Query(None, max_length=80), limit: int = Query(200, ge=1, le=1000),
+                        user=Depends(require_role("admin", "finance", "management", "cashier", "billing", "auditor"))):
+    """Patients whose Hope card still shows money nobody has checked: the list finance works through."""
+    from src.services import hope_card
+    return hope_card.to_check(limit, q)
 
 
 def _replaced_by(bill: dict) -> Optional[dict]:

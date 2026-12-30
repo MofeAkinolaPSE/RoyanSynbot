@@ -1959,6 +1959,15 @@ export const api = {
       /** The patient came back for what was held back: bill the ticked items as an add-on to this bill (money already received on it). */
       billAddOn: (billId: number | string, items: { source: string; source_id: string }[]) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/add-on', 'POST', { items }),
+      /** Money left on the patient's Hope card: shown to check, it counts only when staff confirm it (30 Dec 2026). */
+      hopeCard: (patientId: number | string) => fetchRaw<any>('/billing_hospital/patients/' + patientId + '/hope-card'),
+      hopeCardBringOver: (patientId: number | string, amount: number, reason: string) =>
+        sendJson<any>('/billing_hospital/patients/' + patientId + '/hope-card/bring-over', 'POST', { amount, reason }),
+      hopeCardUsed: (patientId: number | string, reason: string) =>
+        sendJson<any>('/billing_hospital/patients/' + patientId + '/hope-card/already-used', 'POST', { reason }),
+      hopeCardUndo: (patientId: number | string, reason: string) =>
+        sendJson<any>('/billing_hospital/patients/' + patientId + '/hope-card/undo', 'POST', { reason }),
+      hopeCards: (q?: string) => fetchRaw<any>('/billing_hospital/hope-cards' + (q ? '?q=' + encodeURIComponent(q) : '')),
       releaseBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),
       releaseOrder: (source: string, source_id: number | string, reason: string) =>
