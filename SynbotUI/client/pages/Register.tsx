@@ -22,6 +22,7 @@ const ROLE_LABELS: Record<string, string> = {
   lab_senior: "Senior Lab Attendant",
   radiology: "Radiographer",
   scancare_marketing: "Scancare Marketing",   // drawn through brand()
+  scancare_accounts: "Scancare Accounts",
   receptionist: "Receptionist",
   physiotherapist: "Physiotherapist",
   finance: "Finance",

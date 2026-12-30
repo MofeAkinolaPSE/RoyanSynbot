@@ -542,6 +542,8 @@ STAFF_ROLES: list[str] = [
     "radiology",
     # 18 Dec 2026: in charge of Scancare's referring doctors and their rebates; reads the worklist, writes no report
     "scancare_marketing",
+    # 30 Dec 2026: Scancare's own accountant - Scancare Books and Scancare's bills, nothing of the hospital's or Urology's
+    "scancare_accounts",
     "receptionist",
     "physiotherapist",
     "finance",

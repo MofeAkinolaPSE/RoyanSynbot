@@ -141,9 +141,18 @@ export function allPages(): PageOption[] {
       ? item.children.map((c) => ({ href: c.href, label: c.label, section: item.label, roles: c.roles ?? item.roles, showFor: c.showFor, hideFor: c.hideFor }))
       : item.href ? [{ href: item.href, label: item.label, section: item.label, roles: item.roles }] : [];
     for (const e of entries) {
-      if (seen.has(e.href) || NOT_ON_CHECKLIST.has(e.href)) continue;
+      if (NOT_ON_CHECKLIST.has(e.href)) continue;
+      if (seen.has(e.href)) {
+        // listed in two folders (Scancare Books in Finance and in Scancare, 30 Dec 2026): it stays under the first, and
+        // every placement counts - any folder's roles open it, and it leaves a menu only when every placement leaves it
+        const first = out.find((p) => p.href === e.href)!;
+        first.roles = first.roles?.length && e.roles?.length ? [...new Set([...first.roles, ...e.roles])] : undefined;
+        first.hideFor = (first.hideFor ?? []).filter((r) => (e.hideFor ?? []).includes(r));
+        if (!e.showFor) first.showFor = undefined;
+        continue;
+      }
       seen.add(e.href);
-      out.push(e);
+      out.push({ ...e });
     }
   }
   return (_pagesCache = out);
