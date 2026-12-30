@@ -91,8 +91,14 @@ def test_executive_overview_is_composed_and_every_item_links(conn):
     assert not d["unavailable"], d["unavailable"]
     for a in d["attention"]:
         assert a["level"] in ("critical", "action", "info") and a["link"].startswith("/")
-    shelf = q1(conn, "SELECT COALESCE(SUM(quantity_on_hand*unit_cost),0) v FROM royan_inventory_batches WHERE quantity_on_hand > 0")["v"]
-    assert round(d["finance"]["stock"]["shelf_value"], 2) == round(float(shelf), 2)
+    # the shelf value is the stock still in date; expired stock is shown apart (stock valuation, 29 Dec 2026), and the
+    # two together are everything on the shelves
+    stock = q1(conn, """SELECT COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE expiry_date IS NULL OR expiry_date >= CURRENT_DATE), 0) AS in_date,
+                               COALESCE(SUM(quantity_on_hand*unit_cost), 0) AS everything
+                        FROM royan_inventory_batches WHERE quantity_on_hand > 0""")
+    s = d["finance"]["stock"]
+    assert round(s["shelf_value"], 2) == round(float(stock["in_date"]), 2)
+    assert round(s["shelf_value"] + (s.get("expired_value") or 0), 2) == round(float(stock["everything"]), 2)
     assert 0 <= (d["quality"]["compliance_score"]) <= 100
     b = d["billing"]
     if b["as_of"] is None:
