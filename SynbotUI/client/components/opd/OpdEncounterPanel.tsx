@@ -1318,7 +1318,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                 <CalendarPlus className="h-3.5 w-3.5" /> Book follow-up
               </Button>
               {!admitted && status !== "discharged" && (
-                <Button size="sm" variant="outline" className="gap-1.5" disabled={admitMut.isPending} onClick={() => admitMut.mutate()}>
+                <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="opd-request-admission" disabled={admitMut.isPending} onClick={() => admitMut.mutate()}>
                   <BedDouble className="h-3.5 w-3.5" /> Request Admission
                 </Button>
               )}

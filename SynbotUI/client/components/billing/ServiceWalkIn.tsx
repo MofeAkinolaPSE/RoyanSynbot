@@ -58,6 +58,8 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
   // the visit they are already on: what is added joins it, and who pays follows it
   const here = useQuery({ queryKey: ["service-walkin-visit", client?.id], queryFn: () => api.hospital.queue.getActiveEncounter(client.id), enabled: open && !!client?.id, staleTime: 0 });
   const visit = client ? here.data?.active_encounter : null;
+  // on the ward: what is added joins the stay and its one bill (client, 31 Dec 2026: meals billed here one by one, each on its own bill)
+  const onWard = !!visit && (!!visit.bed_id || visit.encounter_type === "inpatient");
   const pays = client ? visit?.payer_type ?? client.patient_type : payer.type;
   const byHmo = pays === "hmo" || pays === "staff";
   const notHere = kind === "vaccine" ? [] : ["lab", "pharmacy", "imaging", "immunisation"];
@@ -121,6 +123,12 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> {pharmacy ? "Direct sale or prescription" : visit ? "Add a service" : "Make a bill"}</DialogTitle>
+          {onWard && (
+            <div className="rounded-md border-2 border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm" data-tour-id="walkin-on-ward">
+              <b>This patient is on the ward.</b> What you add here goes on their stay and is billed with it, on the one bill for the stay: no bill of its own.
+              Meals, oxygen, nursing services and the like are best added by the ward, from the patient's bed (<b>Wards &amp; Beds</b>, the bed, <b>Add to the bill</b>).
+            </div>
+          )}
           <DialogDescription>{pharmacy && !visit ? <>For somebody from outside who only wants medicines (press <b>Customer from outside</b>), or for any patient of the hospital. The bill goes to the cashier, or to the HMO, and the medicines wait under To Dispense.</> : visit ? <>It joins the visit they are already on{visit.queue_number ? <> (<b>{visit.queue_number}</b>)</> : ""}, on a bill of its own. Nothing is registered again.</> : <>Choose the patient, then what to bill. Lab tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunization nurse, with no vitals and no doctor. <b>Other services</b> {brand("alone make a bill and nothing else, for example a charge that was missed. For a scan, send the patient to Scancare.")}</>}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

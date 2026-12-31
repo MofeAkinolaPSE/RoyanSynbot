@@ -14,6 +14,7 @@ import { naira } from "@/components/billing/billing-shared";
 export function StayOtherBills({ bill, onDone }: { bill: any; onDone: (billId: string) => void }) {
   const { toast } = useToast();
   const others: any[] = bill?.stay_others ?? [];
+  const onInvoice: any[] = bill?.stay_on_invoice ?? [];
   const movable = others.filter((o) => o.can_move);
   const go = useMutation({
     mutationFn: () => api.hospital.billing.gatherStay(bill.encounter_id),
@@ -24,8 +25,15 @@ export function StayOtherBills({ bill, onDone }: { bill: any; onDone: (billId: s
     },
     onError: (e: any) => toast({ title: "Could not bring the bills onto the stay", description: e?.message, variant: "destructive" }),
   });
-  if (!others.length) return null;
+  if (!others.length && !onInvoice.length) return null;
   const total = movable.reduce((t, o) => t + Number(o.amount || 0), 0);
+  const paidNote = onInvoice.length > 0 && (
+    <p className="text-xs text-muted-foreground">
+      <b>On the stay invoice too</b> ({onInvoice.length}): {onInvoice.map((b) => `${b.bill_number}${b.status === "paid" ? " (paid)" : ""}`).join(", ")}.
+      Press <b>Invoice</b>: every charge of the stay, every payment (the patient card too) and the one balance.
+    </p>
+  );
+  if (!others.length) return <div className="rounded-md border bg-muted/30 px-3 py-2" data-tour-id="bill-stay-on-invoice">{paidNote}</div>;
   return (
     <div className="space-y-2 rounded-md border-2 border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm" data-tour-id="bill-stay-others">
       <p className="font-semibold">This patient has {others.length} other bill{others.length === 1 ? "" : "s"} from this stay</p>
@@ -46,6 +54,7 @@ export function StayOtherBills({ bill, onDone }: { bill: any; onDone: (billId: s
           Bring {movable.length === 1 ? "it" : `the ${movable.length}`} onto this bill ({naira(total)})
         </Button>
       )}
+      {paidNote}
     </div>
   );
 }
