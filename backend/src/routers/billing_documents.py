@@ -199,6 +199,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     patient_row = patient.data[0] if patient.data else {}
 
     encounter_row: dict = {}
+    before: list[dict] = []
     admitted = False
     open_items: list[dict] = []
     if bill.get("encounter_id"):
@@ -224,9 +225,22 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
                     all_of += [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").in_("id", extra).order("id").execute().data or []]
             except Exception as exc:
                 logger.warning("Other bills of the stay of bill %s not read for the invoice: %s", bill_id, exc)
-        if len(all_of) > 1:
+            # what was paid at OPD before the admission prints apart, not in the stay's charges (client, 31 Dec 2026: the
+            # labs paid as an outpatient were counted again in the stay's lab charges)
+            try:
+                from src.fin.db import tx as _tx
+                from src.services.stay_visit import paid_before_admission
+                with _tx() as conn:
+                    gone = paid_before_admission(conn, int(bill["encounter_id"]), [int(b["id"]) for b in all_of])
+                if gone and any(int(b["id"]) not in gone for b in all_of):
+                    before = [b for b in all_of if int(b["id"]) in gone]
+                    all_of = [b for b in all_of if int(b["id"]) not in gone]
+            except Exception as exc:
+                logger.warning("Bills paid before the admission of bill %s not read: %s", bill_id, exc)
+        if len(all_of) > 1 or (all_of and all_of[0]["id"] != bill["id"]):
+            base = next((b for b in all_of if b["id"] == bill["id"]), all_of[0])
             ids, each = [b["id"] for b in all_of], all_of
-            bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
+            bill = {**base, "bill_number": ", ".join(b["bill_number"] for b in all_of),
                     **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
                        for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
         if admitted and so_far and not encounter_row.get("external_source"):      # a stay of the old system is closed: its bill is as it was
@@ -261,8 +275,16 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     except Exception as exc:
         logger.warning("Returns not read for the invoice: %s", exc)
         returns = []
+    before_admission = None
+    if before:
+        lines = db.table(TABLE_BILL_ITEMS).select("*").in_("billing_id", [b["id"] for b in before]).order("id").execute().data or []
+        before_admission = {"bills": [b["bill_number"] for b in before], "items": _explain_lines(lines),
+                            "total": round(sum(_num(b.get("patient_balance")) for b in before), 2),
+                            "hmo_covered": round(sum(_num(b.get("hmo_covered")) for b in before), 2),
+                            "paid": round(sum(_num(b.get("amount_paid")) for b in before), 2)}
     return {
         "stay": stay,
+        "before_admission": before_admission,
         "returns": returns,
         "bill": bill,
         "stay_paid": stay_paid,

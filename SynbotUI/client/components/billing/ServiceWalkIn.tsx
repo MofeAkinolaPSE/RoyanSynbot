@@ -125,7 +125,7 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
           <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> {pharmacy ? "Direct sale or prescription" : visit ? "Add a service" : "Make a bill"}</DialogTitle>
           {onWard && (
             <div className="rounded-md border-2 border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm" data-tour-id="walkin-on-ward">
-              <b>This patient is on the ward.</b> What you add here goes on their stay and is billed with it, on the one bill for the stay: no bill of its own.
+              <b>This patient is on the ward.</b> What you add or bill here goes on their stay, on the one bill for the stay, whatever visit was chosen: no bill of its own.
               Meals, oxygen, nursing services and the like are best added by the ward, from the patient's bed (<b>Wards &amp; Beds</b>, the bed, <b>Add to the bill</b>).
             </div>
           )}

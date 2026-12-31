@@ -167,6 +167,29 @@ def bill_the_stay(encounter_id: int, user=Depends(verify_jwt)):
     return {"ok": True, **out, "stay_bills": bills}
 
 
+@router.get("/split-stays")
+def list_split_stays(user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """Ward stays of the last two months with bills made during them on another visit or on none, still to pay
+    (client, 31 Dec 2026). The Billing page shows them until each is brought onto its stay bill."""
+    from src.fin.db import tx
+    from src.services.stay_visit import split_stays
+    with tx() as conn:
+        rows = split_stays(conn)
+    return {"stays": rows, "count": len(rows), "owed": round(sum(r["owed"] for r in rows), 2)}
+
+
+@router.get("/encounters/{encounter_id}/stay-others")
+def stay_others(encounter_id: int, user=Depends(verify_jwt)):
+    """This stay's bills that are on another visit of the patient's or on none: shown on the bed, so the ward sees it too."""
+    from src.fin.db import tx
+    from src.services.stay_visit import others, owed_elsewhere
+    with tx() as conn:
+        listed = others(conn, encounter_id)
+        owing = owed_elsewhere(conn, encounter_id)
+    movable = {int(o["id"]) for o in listed if o["can_move"]}
+    return {"bills": [{**o, "can_move": int(o["bill_id"]) in movable} for o in owing], "owed": round(sum(o["owed"] for o in owing), 2)}
+
+
 @router.post("/encounters/{encounter_id}/gather-stay", status_code=201)
 def gather_stay(encounter_id: int, user=Depends(require_role("admin", "finance", "management", "cashier"))):
     """The patient's bills from the stay that went on another visit of theirs come onto the stay, and the stay is billed

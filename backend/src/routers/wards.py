@@ -663,6 +663,11 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
                 detail="Generate the patient's bill before discharge — nothing has been billed for this stay yet.",
             )
         owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
+        # a bill of the stay left on another visit (paid in part, so it could not move) is owed too (client, 31 Dec 2026)
+        from src.fin.db import tx as _tx
+        from src.services.stay_visit import owed_elsewhere
+        with _tx() as conn:
+            owed += sum(o["owed"] for o in owed_elsewhere(conn, int(encounter_id)))
         if owed > 0.009:
             # client, 28 Dec 2026: the bed is freed for the next admission; the bills stay and the patient waits on
             # Awaiting payment until they pay (before, money owed stopped the discharge and the bed stayed taken)

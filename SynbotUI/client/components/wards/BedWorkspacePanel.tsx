@@ -19,6 +19,7 @@ import {
   CheckCircle2, Scissors, FlaskConical, ScanLine, Play, FileText, Plus, LogOut, Receipt,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { StayBillsElsewhere } from "@/components/billing/SplitStays";
 import { Fold } from "@/components/shared/Fold";
 import { NoteLine, notePreview } from "@/components/soap/NoteLine";
 import { VitalsTrend } from "@/components/wards/VitalsTrend";
@@ -679,6 +680,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                       patient={b.current_patient_id ? { id: b.current_patient_id, name: b.patient_name ?? undefined } : null} />
                   {b.current_encounter_id && viewer !== "doctor" && (
                     <Fold title="Running bill" icon={<Receipt className="h-4 w-4 text-amber-700" />} data-tour-id="bed-bill">
+                      <StayBillsElsewhere encounterId={b.current_encounter_id} canMove={["admin", "finance", "management", "cashier"].some(has)} />
                       <InpatientCharges encounterId={b.current_encounter_id} />
                     </Fold>
                   )}
