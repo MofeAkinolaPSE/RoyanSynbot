@@ -701,6 +701,12 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                       <Activity className="h-3 w-3" /> Everything done on this stay
                     </Button>
                     {b.patient_mrn && b.current_encounter_id && (
+                      <Button variant="link" size="sm" className="h-6 gap-1 px-0 text-xs" data-tour-id="bed-print-admission"
+                        onClick={() => printNotes(b.patient_mrn!, { admission: { encounter: b.current_encounter_id!, at: b.hope_admitted_at ?? b.admitted_at } })}>
+                        <Printer className="h-3 w-3" /> Print admission note
+                      </Button>
+                    )}
+                    {b.patient_mrn && b.current_encounter_id && (
                       <Button variant="link" size="sm" className="h-6 gap-1 px-0 text-xs" onClick={() => printNotes(b.patient_mrn!, { encounter: b.current_encounter_id! })}>
                         <Printer className="h-3 w-3" /> Print this stay's notes
                       </Button>

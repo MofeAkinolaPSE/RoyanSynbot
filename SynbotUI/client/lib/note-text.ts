@@ -33,7 +33,9 @@ export function stayDates(s?: { from: string; to?: string | null } | null): stri
   return s.to ? `${day(s.from, new Date(s.from).getFullYear() !== new Date(s.to).getFullYear())} – ${day(s.to, true)}` : `since ${day(s.from, true)}`;
 }
 
-export type NotePrintFilter = { kind?: "doctor" | "nursing"; setting?: "inpatient" | "outpatient"; stay?: string; encounter?: number | string; note?: number | string };
+export type NotePrintFilter = { kind?: "doctor" | "nursing"; setting?: "inpatient" | "outpatient"; stay?: string; encounter?: number | string; note?: number | string;
+  /** The admission note of a stay: the doctors' notes written around the admission, with the vital signs taken then. */
+  admission?: { encounter: number | string; at?: string | null } };
 
 /** Open the printable notes for a patient (all, one kind, one visit, or one note) in a new tab. */
 export function printNotes(mrn: string, f: NotePrintFilter = {}) {
@@ -43,5 +45,6 @@ export function printNotes(mrn: string, f: NotePrintFilter = {}) {
   if (f.stay) p.set("stay", f.stay);
   if (f.encounter != null) p.set("encounter", String(f.encounter));
   if (f.note != null) p.set("note", String(f.note));
+  if (f.admission) { p.set("admission", String(f.admission.encounter)); if (f.admission.at) p.set("at", f.admission.at); }
   window.open(`#/hospital/patients/${encodeURIComponent(mrn)}/record-print?${p.toString()}`, "_blank");
 }
