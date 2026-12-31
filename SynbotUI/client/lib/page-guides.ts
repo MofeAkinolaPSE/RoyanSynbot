@@ -346,6 +346,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/scancare/doctors": { title: "Referring doctors & rebates", summary: "The doctors who send clients, and what each is owed.", steps: [
     s("The doctors", "What each doctor's clients were charged and paid for scans and lab tests, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure."),
+    s("Find a doctor", "Type in the search box above the dues: a doctor's name, their clinic, bank or account number, or the name of a client they sent. Show narrows it to those with money to pay now, waiting for clients to pay, unpaid from before, paid out already or with no bank details; Sort puts the most to pay first, the most clients first or the names A to Z. The totals and the CSV are of the doctors shown.", { anchor: "scancare-dues-search" }),
   ] },
   "/hospital/theatre": { title: "Surgical Theatre", summary: "Today's list from waiting to recovery, and every case.", steps: [
     s("Today's theatre queue", "Five columns: Waiting, Pre-op, In theatre, Recovery and Done today. Emergencies are first. One button on each card moves the patient on.", { anchor: "theatre-queue" }),
