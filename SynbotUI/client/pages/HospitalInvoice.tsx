@@ -346,6 +346,7 @@ export default function HospitalInvoice() {
   const card = data.card as { before: number; used: number; now: number } | null;
   // An inpatient: the deposit and what was paid on admission are the amount paid; OPD's money is said apart (client, 19 Dec 2026).
   const stay = data.stay_paid as { opd: number; deposit: number; total: number; balance: number; left: number; payments: any[] } | null;
+  const before = data.before_admission as { bills: string[]; items: any[]; total: number; hmo_covered: number; paid: number } | null;
   const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
   const billNumbers = String(bill.bill_number ?? "").split(", ");
   const regId = `${letterheadOf(company).code.slice(0, 2)}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
@@ -429,6 +430,27 @@ export default function HospitalInvoice() {
             {(num(bill.hmo_covered) > 0 || num(bill.discount) > 0) && sumRow("Patient pays", naira(bill.patient_due ?? bill.patient_balance), true)}
           </tbody>
         </table>
+
+        {before && (
+          // paid at OPD before the admission: apart, not in the stay's charges or total (client, 31 Dec 2026)
+          <table className="mb-3 w-full table-fixed border-collapse text-[0.8rem] leading-snug break-inside-avoid">
+            <colgroup><col className="w-[7%]" /><col /><col className="w-[14%]" /><col className="w-[7%]" /><col className="w-[16%]" /></colgroup>
+            <tbody>
+              <tr className="bg-gray-50"><td className={`${cell} font-semibold italic`} colSpan={5}>Paid at OPD before admission (not in the total above) · {before.bills.join(", ")}</td></tr>
+              {before.items.map((it: any, i: number) => (
+                <tr key={i} className="align-top">
+                  <td className={`${cell} text-center`}>{i + 1}</td>
+                  <td className={`${cell} uppercase break-words`}>{it.description}</td>
+                  <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{money(num(it.unit_price))}</td>
+                  <td className={`${cell} text-center tabular-nums`}>{num(it.quantity)}</td>
+                  <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{money(num(it.patient_amount) + num(it.covered_amount) || num(it.quantity) * num(it.unit_price))}</td>
+                </tr>
+              ))}
+              <tr className="font-semibold"><td className={cell} colSpan={4}><span className="float-right">{before.hmo_covered > 0 ? `Patient paid (HMO covered ${naira(before.hmo_covered)})` : "Paid at OPD"}</span></td>
+                <td className={`${cell} text-right whitespace-nowrap`}>{naira(before.paid || before.total)}</td></tr>
+            </tbody>
+          </table>
+        )}
 
         <div className="mb-4 flex break-inside-avoid items-start justify-between gap-6 text-[0.85rem] leading-snug">
           <div className="min-w-0 flex-1">

@@ -32,6 +32,7 @@ import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePane
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
 import { BillsTable } from "@/components/billing/BillsTable";
 import { HopeCardsToCheck } from "@/components/billing/HopeCardCheck";
+import { SplitStays } from "@/components/billing/SplitStays";
 import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
 import { ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { Input } from "@/components/ui/input";
@@ -296,6 +297,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
       {/* Safety net: anything that never reached the books, surfaced where the cashier works. */}
       <UnpostedBanner />
+      {!scancare && !urology && !patientIdFilter && <SplitStays onFind={(q) => { setTyped(q); setTab("bills"); }} />}
 
       {patientIdFilter && <OwedBanner patientId={patientIdFilter} label="This patient owes"
         onOpenBill={(id) => { const b = allBills.find((x: any) => Number(x.id) === Number(id)); if (b) { setPanelReceive(true); setPanelTab(undefined); setPanelBill(b); } }} />}

@@ -171,6 +171,25 @@ def _operations(conn, entity_id, as_of):
         {"failed": failed, "not_posted": [f"{m['source_type']} {m['source_ref']}" for m in missing]}
 
 
+@register("WARD_STAYS_ONE_BILL", "Each ward stay is on one bill", blocking=False)
+def _ward_stays(conn, entity_id, as_of):
+    """A ward patient's charges billed apart from the stay (client, 31 Dec 2026: a bill per meal, each on another visit or
+    on none) leave the stay invoice short and the patient's balance wrong. New bills go on the stay by themselves
+    (stay_visit.onto_stay); this finds what is left from before, for the cashier to bring onto each stay bill."""
+    from src.fin import company_access
+    code = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code")
+    if code != company_access.main_books():
+        return True, "Ward stays are billed in the hospital's books", {}
+    from src.services.stay_visit import split_stays
+    rows = split_stays(conn, 62, as_of)
+    if not rows:
+        return True, "Every ward stay of the last two months is on its own bill", {}
+    owed = sum(r["owed"] for r in rows)
+    return False, (f"{len(rows)} ward stay(s) have bills on other visits, ₦{owed:,.2f} still to pay: on Billing, "
+                   "Ward stays billed in pieces, press Bring onto the stay bill"), \
+        {"stays": [{"patient": f"{r['patient_name']} ({r['mrn']})", "bills": [b["bill_number"] for b in r["bills"]], "owed": r["owed"]} for r in rows[:20]]}
+
+
 @register("DUPLICATE_REFERENCES", "No cheque / transfer reference used twice", blocking=False)
 def _dups(conn, entity_id, as_of):
     rows = q(conn, """SELECT 'receipt' AS kind, lower(reference) ref, COUNT(*) n, array_agg(receipt_number) docs

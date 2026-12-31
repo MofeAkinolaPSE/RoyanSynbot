@@ -359,6 +359,9 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
             if not svc:
                 raise HTTPException(status_code=422, detail="One line does not say what it is for. Name the test, drug or service, then bill it.")
             item["description"] = svc[0]["name"]
+    asked = encounter_id
+    if entity == _companies.main_code():      # a patient in a bed is billed on their stay, from any page (client, 31 Dec 2026)
+        encounter_id = _onto_stay(encounter_id, patient_id) or encounter_id
     quotes = _quotes_for_bill(encounter_id, patient_id, items, payer)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
@@ -398,25 +401,42 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
                                      "entity": entity, "stage": stage}, user, "bill", bill_id)
     if bill_id:
         post_to_books("BILL", bill_id, user.get("sub"))
-        _watch_ward_split(encounter_id, bill_id, bill_number, user)
-    return {"ok": True, "bill": _bill_with_amounts(bill), "items": item_rows, "coverage_quotes": quotes}
+        if encounter_id != asked:
+            _tell_put_on_stay(asked, encounter_id, patient_id, bill_id, bill_number, user)
+    out = {"ok": True, "bill": _bill_with_amounts(bill), "items": item_rows, "coverage_quotes": quotes}
+    if encounter_id != asked:
+        out["put_on_stay"] = {"asked": asked, "stay": encounter_id}
+    return out
 
 
-def _watch_ward_split(encounter_id: int, bill_id: int, bill_number: Any, user: dict) -> None:
-    """Every bill is made here, so this is where a split is seen (client, 31 Dec 2026: a ward patient had a bill per meal,
-    each on a visit that was not the stay). A bill for a patient in a bed, on another visit than the stay, is written to the
-    audit log as ward_patient_billed_off_stay with both visits, and to the server log, so it is found the day it happens.
-    The bill itself is made as asked: discharge brings what is unpaid on it onto the stay (stay_visit.gather)."""
+def _onto_stay(encounter_id: Optional[int], patient_id: int) -> Optional[int]:
+    """Every bill is made here, so this is the guardrail (client, 31 Dec 2026: a ward patient had a bill per meal and per
+    drug, each on a visit that was not the stay, or on none). A bill for a patient in a bed, asked for on another visit of
+    theirs from the stay's time or on no visit, is made on the stay (stay_visit.onto_stay): one bill, one invoice."""
     try:
         from src.fin.db import tx as _tx
-        from src.services.stay_visit import stay_for
+        from src.services.stay_visit import onto_stay
         with _tx() as conn:
-            stay = stay_for(conn, int(encounter_id))
-        if stay:
-            logger.warning("Bill %s for a ward patient is on visit %s, not on the stay %s", bill_number, encounter_id, stay)
-            _audit("ward_patient_billed_off_stay", {"bill_number": bill_number, "visit": encounter_id, "stay": stay}, user, "bill", bill_id)
-    except Exception as exc:
-        logger.warning("Ward split check for bill %s failed: %s", bill_number, exc)
+            return onto_stay(conn, encounter_id, patient_id)
+    except Exception as exc:     # the bill is still made, as asked; the stay bill's Bring them onto this bill fixes it
+        logger.warning("Stay guardrail for patient %s failed: %s", patient_id, exc)
+        return None
+
+
+def _tell_put_on_stay(asked: Optional[int], stay: int, patient_id: int, bill_id: int, bill_number: Any, user: dict) -> None:
+    """Written to the audit log, and the person who billed is told where it went and how to bill a ward patient next time."""
+    _audit("bill_put_on_ward_stay", {"bill_number": bill_number, "asked_visit": asked, "stay": stay}, user, "bill", bill_id)
+    try:
+        from src.fin.db import q1 as _q1, tx as _tx
+        from src.services.staff_workspace import notify
+        with _tx() as conn:
+            p = _q1(conn, "SELECT mrn, concat_ws(' ', first_name, last_name) AS name FROM royan_patients WHERE id = %s", (patient_id,)) or {}
+            notify(conn, [user.get("sub")], "system", "info", f"Put on the ward stay: {p.get('name') or 'patient'} ({p.get('mrn') or ''})",
+                   f"Bill {bill_number} went on the patient's ward stay, not {'their other visit' if asked else 'a bill of its own'}, "
+                   "so the stay has one bill and one invoice. Next time bill a ward patient from the bed: Wards & Beds, the bed, Add to the bill.",
+                   link_type="url", link_id=f"/hospital/billing?status=all&q={bill_number}")
+    except Exception:
+        logger.exception("Telling who billed that bill %s went on the stay failed", bill_number)
 
 
 @router.post("/bills/from-encounter", status_code=201)
@@ -793,6 +813,15 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
                                            for b in bills_of_stay(_c, int(bill["encounter_id"])) if b["id"] not in listed]
         except Exception as exc:
             logger.warning("Other bills of the stay of bill %s not read: %s", bill_id, exc)
+    bill["stay_lines"] = []
+    if bill.get("encounter_id") and bill.get("status") != "void":
+        try:     # each charge opens to its lines, with the stay's other bills' lines and whether they were paid (client, 31 Dec 2026)
+            from src.fin.db import tx as _tx
+            from src.services.stay_visit import stay_lines
+            with _tx() as _c:
+                bill["stay_lines"] = stay_lines(_c, int(bill["encounter_id"]), bill_id)
+        except Exception as exc:
+            logger.warning("Lines of the stay of bill %s not read: %s", bill_id, exc)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
             "pharmacy_unchecked": unchecked, "with_pharmacy": with_pharmacy, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
 
@@ -1296,6 +1325,10 @@ def discharge_owing(encounter_id: int, payload: VoidRequest, user=Depends(requir
                  WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') pm ON true
             WHERE b.encounter_id = %s AND b.status NOT IN ('void', 'waived', 'written_off', 'paid')""", (encounter_id,))
         owing = [{"bill_id": b["id"], "bill_number": b["bill_number"], "owed": float(b["owed"])} for b in bills if float(b["owed"]) > 0.009]
+        if enc["bed_id"]:        # a bill of the stay left on another visit (paid in part) is owed too (client, 31 Dec 2026)
+            from src.services.stay_visit import owed_elsewhere
+            seen = {o["bill_id"] for o in owing}
+            owing += [{k: o[k] for k in ("bill_id", "bill_number", "owed")} for o in owed_elsewhere(conn, int(encounter_id)) if o["bill_id"] not in seen]
         owed = round(sum(b["owed"] for b in owing), 2)
         summary = (enc.get("discharge_summary") or "").strip()
         if not summary:

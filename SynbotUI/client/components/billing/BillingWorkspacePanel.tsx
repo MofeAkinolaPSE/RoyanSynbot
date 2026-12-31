@@ -45,6 +45,7 @@ import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
 import { BillHeldBack } from "@/components/billing/BillHeldBack";
 import { StayOtherBills } from "@/components/billing/StayOtherBills";
+import { ChargeRow } from "@/components/billing/ChargeBreakdown";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDialog";
 import { PrintReceipt, receiptUrl } from "@/components/billing/PrintReceipt";
@@ -617,12 +618,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <Separator />
                   <section>
                     <SectionLabel icon={<ReceiptText className="h-3.5 w-3.5" />} label="Charges" />
-                    <DetailRow label="Consultation" value={bill.consultation_fee ? naira(bill.consultation_fee) : undefined} />
-                    <DetailRow label="Lab"          value={bill.lab_charges ? naira(bill.lab_charges) : undefined} />
-                    <DetailRow label="Pharmacy"     value={bill.pharmacy_charges ? naira(bill.pharmacy_charges) : undefined} />
-                    <DetailRow label="Bed and room" value={bill.ward_charges ? naira(bill.ward_charges) : undefined} />
-                    <DetailRow label="Procedure"    value={bill.procedure_charges ? naira(bill.procedure_charges) : undefined} />
-                    <DetailRow label={miscLabel} value={bill.miscellaneous ? naira(bill.miscellaneous) : undefined} />
+                    {/* each charge opens to its lines and to what the stay's other bills have of it, paid or not (client, 31 Dec 2026) */}
+                    {([["Consultation", "consultation", bill.consultation_fee], ["Lab", "lab", bill.lab_charges], ["Pharmacy", "pharmacy", bill.pharmacy_charges],
+                       ["Bed and room", "ward", bill.ward_charges], ["Procedure", "procedure", bill.procedure_charges], [miscLabel, "other", bill.miscellaneous]] as const).map(([label, key, amount]) => (
+                      <ChargeRow key={key} label={label} chargeKey={key} amount={Number(amount) || 0} items={items} stayLines={(bill as any).stay_lines ?? []}
+                        onEdit={isOpen && company(bill.entity).cashier_edits && !editing ? () => void editBill() : undefined}
+                        onOpenBill={(id) => setBillId(String(id))} />
+                    ))}
                     <DetailRow label="Subtotal"     value={naira(bill.subtotal ?? bill.total_amount)} accent="font-semibold" />
                     <DetailRow
                       label="Discount"

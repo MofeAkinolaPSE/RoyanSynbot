@@ -494,6 +494,11 @@ def awaiting_payment() -> List[Dict[str, Any]]:
         bills: Dict[int, List[Dict[str, Any]]] = {}
         for b in q(conn, _STILL_OWED, ([v["encounter_id"] for v in visits],)):
             bills.setdefault(int(b["encounter_id"]), []).append({"bill_id": b["id"], "bill_number": b["bill_number"], "owed": round(float(b["owed"]), 2)})
+        from src.services.stay_visit import owed_elsewhere
+        for v in visits:       # a bill of the stay left on another visit is still owed (client, 31 Dec 2026)
+            mine = bills.setdefault(int(v["encounter_id"]), [])
+            seen = {b["bill_id"] for b in mine}
+            mine += [{k: o[k] for k in ("bill_id", "bill_number", "owed")} for o in owed_elsewhere(conn, int(v["encounter_id"])) if o["bill_id"] not in seen]
     out = []
     for v in visits:
         owing = bills.get(int(v["encounter_id"]))
