@@ -106,7 +106,7 @@ export function AdmissionRequestsCard({
   const empty = !isLoading && requests.length === 0;
 
   return (
-    <Card className={cn(empty ? "border-border" : "border-teal-500/40")}>
+    <Card className={cn(empty ? "border-border" : "border-teal-500/40")} data-tour-id="admission-requests">
       <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2">
         <BedDouble className={cn("h-4 w-4", empty ? "text-muted-foreground" : "text-teal-600 dark:text-teal-400")} />
         {/* Kept visible when empty, unlike the approvals queues. This is a

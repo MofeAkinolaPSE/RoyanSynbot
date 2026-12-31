@@ -84,6 +84,14 @@ def test_after_discharge_owing_the_stay_bill_lists_the_other_bills_and_brings_th
     ids = {str(i) for i in cashier_list.add_services(conn, meals_visit, [{"service_id": meal, "quantity": 1}], "nurse")}
     items = [i for i in SB.unbilled(conn, meals_visit)[bh._companies.main_code()] if i["source_id"] in ids]
     meal_bill = bh.create_coverage_bill(meals_visit, p, [{k: v for k, v in i.items() if k != "priced"} for i in items], cashier, stage="services")["bill"]
+    # what happened at the hospital: the cashier's "a patient to bill" made bills on no visit, one per meal
+    no_visit = bh.create_coverage_bill(None, p, [{"service_id": meal, "description": "LIQUID DIET", "category": "misc", "quantity": 1, "unit_price": 10500,
+                                                  "source": "counter_service", "source_id": f"p{p}:{meal}:1"}], cashier, stage="services")["bill"]
+    nothing_owed = bh.create_coverage_bill(meals_visit, p, [{"description": "Nothing to pay", "category": "misc", "quantity": 1, "unit_price": 0,
+                                                             "source": "counter_service", "source_id": f"z{uid()}"}], cashier)["bill"]
+    card_paid = bh.create_coverage_bill(None, p, [{"description": "BREAKFAST", "category": "misc", "quantity": 1, "unit_price": 9000,
+                                                   "source": "counter_service", "source_id": f"b{uid()}"}], cashier, stage="services")["bill"]
+    bh.record_payment(card_paid["id"], bh.PaymentCreate(amount=9000, payment_method="cash"), cashier)
     stay_bill = bh.create_coverage_bill(stay, p, [{"description": "Ward bed 1", "category": "ward", "quantity": 2, "unit_price": 35000,
                                                    "source": "room_nights", "source_id": f"{stay}:{bed}:1"}], cashier, stage="services")["bill"]
     # discharged owing: the bed is freed, the visit closed
@@ -91,13 +99,22 @@ def test_after_discharge_owing_the_stay_bill_lists_the_other_bills_and_brings_th
     conn.cursor().execute("UPDATE royan_encounters SET status = 'discharged', discharge_at = now() + interval '1 minute', discharge_owing_at = now(), discharge_owing_amount = 70000 WHERE id = %s", (stay,))
 
     listed = bh.get_bill(stay_bill["id"], cashier)["bill"]["stay_others"]
-    assert [(o["bill_number"], o["can_move"]) for o in listed] == [(meal_bill["bill_number"], True)]
+    assert [(o["bill_number"], o["can_move"]) for o in listed] == [(meal_bill["bill_number"], True), (no_visit["bill_number"], True)]
+    assert nothing_owed["bill_number"] not in [o["bill_number"] for o in listed]      # a bill with nothing to pay is not offered
 
     out = gather_stay(stay, cashier)
-    assert out["voided"] == [meal_bill["bill_number"]]
+    assert out["voided"] == [meal_bill["bill_number"], no_visit["bill_number"]]
     one = _live_bills(conn, stay)
-    assert len(one) == 1 and _live_bills(conn, meals_visit) == []
+    assert len(one) == 1 and _live_bills(conn, meals_visit) == [{"id": nothing_owed["id"]}]
+    assert q1(conn, "SELECT status FROM royan_billing WHERE id = %s", (no_visit["id"],))["status"] == "void"
     total = q1(conn, "SELECT patient_balance FROM royan_billing WHERE id = %s", (one[0]["id"],))["patient_balance"]
-    assert float(total) == 79000                                               # the two nights and the dinner, on one bill
-    assert float(q1(conn, "SELECT discharge_owing_amount FROM royan_encounters WHERE id = %s", (stay,))["discharge_owing_amount"]) == 79000
-    assert bh.get_bill(one[0]["id"], cashier)["bill"]["stay_others"] == []
+    assert float(total) == 89500                                               # the two nights, the dinner and the liquid diet, on one bill
+    assert float(q1(conn, "SELECT discharge_owing_amount FROM royan_encounters WHERE id = %s", (stay,))["discharge_owing_amount"]) == 89500
+    shown = bh.get_bill(one[0]["id"], cashier)["bill"]
+    assert shown["stay_others"] == [] and card_paid["bill_number"] in [b["bill_number"] for b in shown["stay_on_invoice"]]
+
+    # one invoice for the stay: the paid breakfast is on it with its payment, and the balance is what is still owed
+    from src.routers.billing_documents import get_bill_invoice
+    inv = get_bill_invoice(one[0]["id"], False, True, cashier)
+    assert "BREAKFAST" in [i["description"] for i in inv["items"]] and "LIQUID DIET" in [i["description"] for i in inv["items"]]
+    assert float(inv["bill"]["amount_paid"]) == 9000 and float(inv["bill"]["outstanding"]) == 89500

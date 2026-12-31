@@ -1138,6 +1138,61 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   {
+    id: "admit-from-outpatient",
+    title: "A patient who came as an outpatient goes to the ward: one visit, one bill",
+    summary: "From the doctor's decision to the bed, what the ward adds, what the cashier sees, and the one invoice for the stay. Nobody registers the patient again or opens a new visit.",
+    roles: ["doctor", "nurse", "matron", "cashier", "receptionist", "pharmacist", "finance", "admin", "management"],
+    homeRoute: "/hospital/wards",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "1. The doctor asks for the admission, on the same visit",
+        body: "In the consultation, press Request admission. The stay is this visit: the tests, drugs and notes already on it stay with the patient. Do not register the patient again, and do not open a new visit at the front desk, the lab or the pharmacy: a second visit is how a ward patient ends up with a bill per meal.",
+        anchor: "opd-request-admission",
+        action: "observe",
+      },
+      {
+        title: "2. The nurse gives the bed",
+        body: "Admission requests lists the patients the doctors want admitted. Choose the ward, then the bed: the patient is in the bed and on the inpatient list, on the visit the doctor asked from.",
+        anchor: "admission-requests",
+        action: "observe",
+      },
+      {
+        title: "3. Open the patient's bed",
+        body: "Wards & Beds, then press the bed. Everything for the stay is done from here: vitals, notes, drugs, and what goes on the bill.",
+        navigateTo: "/hospital/wards",
+        anchor: "wards-beds-tab",
+        action: "click",
+        cue: "Click the Beds tab",
+      },
+      {
+        title: "4. Meals, oxygen and services: from the bed",
+        body: "Under the bed's bill, Add to the bill puts breakfast, lunch, dinner, liquid diet, oxygen, a specialist's visit or any other service on the stay. They are billed with the stay, on one bill, with the room and the nursing fee.",
+        anchor: "stay-services",
+        action: "observe",
+      },
+      {
+        title: "5. The cashier: a ward patient is billed on the stay",
+        body: "In Billing & Cashier, A patient to bill? says so in amber when the patient is on the ward: what is added there goes on the stay too, never on a bill of its own. Meals and ward services are best left to the ward (step 4).",
+        anchor: "walkin-on-ward",
+        action: "observe",
+      },
+      {
+        title: "6. One bill and one invoice for the stay",
+        body: "Open the stay's bill. If any bill from the stay was made apart (on another visit or on none), the Detail tab lists it: Bring them onto this bill voids them and puts everything on the one bill. Bills already paid, from the patient card too, stay paid and print on the stay's invoice: every charge, every payment and the one balance, so you can see whether the patient owes or is free to go. Do not void the small bills by hand: their items would wait on the other visit.",
+        anchor: "bill-stay-others",
+        action: "observe",
+        caution: true,
+      },
+      {
+        title: "7. Going home",
+        body: "Discharge on the bed bills what the stay used since the last bill, on the same bill when nothing is paid on it yet. See Sending an admitted patient home for the rest.",
+        anchor: "bed-discharge",
+        action: "observe",
+      },
+    ],
+  },
+  {
     id: "discharge-inpatient",
     title: "Sending an admitted patient home",
     summary: "From the last drug to the empty bed: the nurse confirms, the pharmacy closes, the cashier is paid, the doctor discharges.",

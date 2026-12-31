@@ -212,6 +212,18 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     if (admitted or (visit and not bill.get("monthly_bill_at"))) and bill.get("encounter_id") and bill.get("status") != "void":
         all_of = [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").eq("encounter_id", bill["encounter_id"])
                   .eq("entity", bill.get("entity") or _companies.main_code()).order("id").execute().data or [] if b.get("status") != "void"]
+        if admitted and _companies.get(bill.get("entity"))["is_main"]:
+            # and what was billed during the stay on another visit of the patient's or on none, paid or not: one invoice
+            # for the stay, with every payment on it, so the balance is the stay's (client, 31 Dec 2026)
+            try:
+                from src.fin.db import tx as _tx
+                from src.services.stay_visit import bills_of_stay
+                with _tx() as conn:
+                    extra = [int(b["id"]) for b in bills_of_stay(conn, int(bill["encounter_id"]))]
+                if extra:
+                    all_of += [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").in_("id", extra).order("id").execute().data or []]
+            except Exception as exc:
+                logger.warning("Other bills of the stay of bill %s not read for the invoice: %s", bill_id, exc)
         if len(all_of) > 1:
             ids, each = [b["id"] for b in all_of], all_of
             bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),

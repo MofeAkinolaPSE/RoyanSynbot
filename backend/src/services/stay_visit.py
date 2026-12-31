@@ -30,11 +30,13 @@ def stay_for(conn, encounter_id: int) -> Optional[int]:
     return int(s["id"]) if s and int(s["id"]) != int(encounter_id) else None
 
 
-# Where each kind of bill line comes from, so it can move to the stay. A bill with any other line (a scan, which Scancare
-# bills itself, a consultation, a desk fee, an operation, a line typed at the counter) is left as it is.
+# Where each kind of bill line comes from, so it can move to the stay. A service the cashier billed (counter_service, on a
+# visit or on none) is put on the stay as a ward line at the price billed. A bill with any other line (a scan, which
+# Scancare bills itself, a consultation, a desk fee, an operation) is left as it is.
 _TABLES = {"lab_order": "royan_lab_orders", "requisition_line": "royan_requisition_lines", "inpatient_line": "royan_inpatient_bill_lines",
            "prescription": "royan_prescriptions"}
-_MOVABLE = (*_TABLES, "rx_issue")
+_MOVABLE = (*_TABLES, "rx_issue", "counter_service")
+_CATEGORIES = {"ward", "nursing", "consultation", "lab", "imaging", "pharmacy", "procedure", "consumable", "ambulance", "immunisation", "misc"}
 
 
 def _stay(conn, stay_id: int) -> Optional[Dict[str, Any]]:
@@ -50,8 +52,9 @@ def _stay(conn, stay_id: int) -> Optional[Dict[str, Any]]:
 
 
 def others(conn, stay_id: int) -> List[Dict[str, Any]]:
-    """The patient's unpaid bills made during the stay on another visit of theirs, each with whether it can come onto the
-    stay (every line a drug, test, ward item or service, and nothing done to the bill yet)."""
+    """The patient's unpaid bills made during the stay on another visit of theirs or on no visit (the cashier's "a patient
+    to bill" for a patient Roy did not find on a visit), each with whether it can come onto the stay (every line a drug,
+    test, ward item or service, and nothing done to the bill yet). A bill with nothing left to pay is not listed."""
     from src.services import companies
     from src.services.visit_bill import _UNTOUCHED
     s = _stay(conn, stay_id)
@@ -60,9 +63,11 @@ def others(conn, stay_id: int) -> List[Dict[str, Any]]:
     rows = q(conn, f"""SELECT b.id, b.bill_number, b.encounter_id, b.billed_at, b.patient_balance, {_UNTOUCHED} AS untouched,
                               (SELECT string_agg(i.description, ', ' ORDER BY i.id) FROM royan_bill_items i WHERE i.billing_id = b.id) AS what,
                               NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.billing_id = b.id AND COALESCE(i.source, '') <> ALL(%(movable)s)) AS movable
-                       FROM royan_billing b JOIN royan_encounters o ON o.id = b.encounter_id
-                       WHERE o.patient_id = %(p)s AND o.id <> %(s)s AND o.external_source IS NULL AND o.bed_id IS NULL
-                         AND COALESCE(o.encounter_type, 'outpatient') <> 'inpatient'
+                       FROM royan_billing b LEFT JOIN royan_encounters o ON o.id = b.encounter_id
+                       WHERE b.patient_id = %(p)s AND (b.encounter_id IS NULL OR (o.id <> %(s)s AND o.external_source IS NULL AND o.bed_id IS NULL
+                                                                                AND COALESCE(o.encounter_type, 'outpatient') <> 'inpatient'))
+                         AND b.patient_balance - COALESCE((SELECT SUM(pm.amount) FROM royan_payments pm WHERE pm.billing_id = b.id
+                                                            AND COALESCE(pm.status, 'posted') <> 'void'), 0) > 0.009
                          AND b.external_source IS NULL AND b.status IN ('pending', 'disputed') AND COALESCE(b.entity, royan_main_company()) = %(main)s
                          AND b.billed_at >= %(from)s - interval '24 hours' AND (%(to)s::timestamptz IS NULL OR b.billed_at <= %(to)s::timestamptz + interval '2 hours')
                        ORDER BY b.id""",
@@ -73,9 +78,36 @@ def others(conn, stay_id: int) -> List[Dict[str, Any]]:
     return rows
 
 
-def _move_source(conn, source: str, source_id: str, stay_id: int) -> None:
-    sid = str(source_id).split(":void:")[0]
-    if source == "rx_issue":
+def bills_of_stay(conn, stay_id: int) -> List[Dict[str, Any]]:
+    """Every bill of the stay's company made during the stay on another visit of the patient's or on no visit, paid or
+    not: they print on the stay's one invoice with their payments, so it shows everything the stay used and what is
+    still owed (client, 31 Dec 2026: the patient paid from the card on several small bills; nobody could see the balance)."""
+    from src.services import companies
+    s = _stay(conn, stay_id)
+    if not s:
+        return []
+    return q(conn, """SELECT b.id, b.bill_number, b.status,
+                              (SELECT string_agg(i.description, ', ' ORDER BY i.id) FROM royan_bill_items i WHERE i.billing_id = b.id) AS what
+                       FROM royan_billing b LEFT JOIN royan_encounters o ON o.id = b.encounter_id
+                       WHERE b.patient_id = %(p)s AND (b.encounter_id IS NULL OR (o.id <> %(s)s AND o.external_source IS NULL AND o.bed_id IS NULL
+                                                                                AND COALESCE(o.encounter_type, 'outpatient') <> 'inpatient'))
+                         AND b.external_source IS NULL AND b.status <> 'void' AND COALESCE(b.entity, royan_main_company()) = %(main)s
+                         AND b.monthly_bill_at IS NULL
+                         AND b.billed_at >= %(from)s - interval '24 hours' AND (%(to)s::timestamptz IS NULL OR b.billed_at <= %(to)s::timestamptz + interval '2 hours')
+                       ORDER BY b.id""", {"p": s["patient_id"], "s": stay_id, "main": companies.main_code(), "from": s["from"], "to": s["to"]})
+
+
+def _move_source(conn, item: Dict[str, Any], stay_id: int, patient_id: int, bill_number: str, actor: str) -> None:
+    source, sid = item["source"], str(item["source_id"] or "").split(":void:")[0]
+    if source == "counter_service":
+        cat = item["category"] if item["category"] in _CATEGORIES else "misc"
+        qty, price = float(item["quantity"] or 1), float(item["unit_price"] or 0)
+        ex(conn, """INSERT INTO royan_inpatient_bill_lines (encounter_id, patient_id, description, category, quantity, unit_price, total,
+                                                         service_id, patient_pays, added_by, notes, charged_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, false, %s, %s, COALESCE(%s, now()))""",
+           (stay_id, patient_id, item["description"], cat, qty, price, round(qty * price, 2), item["service_id"], actor,
+            f"From bill {bill_number}", item["created_at"]))
+    elif source == "rx_issue":
         ex(conn, """UPDATE royan_prescriptions SET encounter_id = %s
                     WHERE id = (SELECT prescription_id FROM royan_dispensing WHERE id::text = %s)""", (stay_id, sid))
     elif source in _TABLES:
@@ -101,7 +133,8 @@ def gather(stay_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
     visits = set(opened)
     for b in bills:
         with tx() as conn:
-            items = q(conn, "SELECT source, source_id FROM royan_bill_items WHERE billing_id = %s", (b["id"],))
+            items = q(conn, """SELECT source, source_id, description, category, quantity, unit_price, service_id, created_at
+                             FROM royan_bill_items WHERE billing_id = %s""", (b["id"],))
         try:
             bh.void_bill(int(b["id"]), bh.VoidRequest(reason="Moved onto the patient's ward stay, to be billed with it"), user)
         except Exception:
@@ -109,9 +142,10 @@ def gather(stay_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
             continue
         with tx() as conn:
             for i in items:
-                _move_source(conn, i["source"], i["source_id"], stay_id)
+                _move_source(conn, i, stay_id, int(s["patient_id"]), b["bill_number"], user.get("sub") or "system")
         voided.append(b["bill_number"])
-        visits.add(int(b["encounter_id"]))
+        if b["encounter_id"]:
+            visits.add(int(b["encounter_id"]))
     with tx() as conn:
         for v in opened:          # what is not billed yet on a visit opened during the stay
             for source, table in (("lab_order", "royan_lab_orders"), ("requisition_line", "royan_requisition_lines"), ("inpatient_line", "royan_inpatient_bill_lines")):
