@@ -1957,6 +1957,8 @@ export const api = {
         sendJson<{ ok: boolean; old_bill_id: number; bill: any | null }>('/billing_hospital/bills/' + billId + '/no-registration', 'POST', { reason }),
       billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
       /** The patient came back for what was held back: bill the ticked items as an add-on to this bill (money already received on it). */
+      /** A ward patient's bills from the stay on another visit of theirs: onto the stay, billed as one (31 Dec 2026). */
+      gatherStay: (encounterId: number | string) => sendJson<any>('/billing_hospital/encounters/' + encounterId + '/gather-stay', 'POST', {}),
       billAddOn: (billId: number | string, items: { source: string; source_id: string }[]) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/add-on', 'POST', { items }),
       /** Money left on the patient's Hope card: shown to check, it counts only when staff confirm it (30 Dec 2026). */

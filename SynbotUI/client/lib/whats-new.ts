@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-31.03", title: "A ward patient's bills, one bill for the stay", roles: ["cashier", "finance", "admin", "management", "billing"], href: "/hospital/billing",
+    body: "Meals, drugs and services given on the ward now always go on the stay and are billed with it. If a patient has other bills from the stay (a bill per meal, on another visit), open the stay bill: the Detail tab lists them under This patient has other bills from this stay. Press Bring them onto this bill: each is voided and everything is on one bill for the whole stay, also after the patient was discharged owing. A bill already paid in part, discounted or claimed stays as it is." },
   { date: "2026-12-31.02", title: "Scancare: search the referring doctors' dues", roles: ["admin", "management", "finance", "auditor", "scancare_accounts", "scancare_marketing", "radiology"], href: "/hospital/scancare/doctors", guide: "guide:/hospital/scancare/doctors",
     body: "Referring doctors & rebates has a search box above the dues: type a doctor's name, their clinic, bank or account number, or a client's name. Show narrows the list to the doctors with money to pay now, waiting for clients to pay, unpaid from before, paid out already or with no bank details; Sort puts the most to pay first, the most clients first or the names A to Z. The totals and the CSV follow the doctors shown." },
   { date: "2026-12-31.01", title: "Printed notes show the vital signs, on the letterhead", roles: ["doctor", "nurse", "matron", "admin", "management", "records", "receptionist"], href: "/hospital/wards",
