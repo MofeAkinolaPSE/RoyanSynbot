@@ -279,7 +279,7 @@ def confirm(stay_id: int, *, bed_id: Optional[int], chief_complaint: Optional[st
         before = q1(conn, "SELECT encounter_type, chief_complaint, diagnosis_notes, bed_id, ward_id FROM royan_encounters WHERE id = %s", (eid,))
         if before is None:
             raise RuntimeError(f"visit {eid} was opened but cannot be read")
-        ex(conn, """UPDATE royan_encounters SET encounter_type = 'inpatient', bed_id = %s, ward_id = %s,
+        ex(conn, """UPDATE royan_encounters SET encounter_type = 'inpatient', bed_id = %s, ward_id = %s, results_plan = NULL,
                            chief_complaint = coalesce(nullif(%s, ''), chief_complaint),
                            diagnosis_notes = coalesce(nullif(%s, ''), diagnosis_notes) WHERE id = %s""",
            (bed_id, bed["ward_id"], (chief_complaint or "").strip(), (diagnosis or "").strip(), eid))
