@@ -269,7 +269,7 @@ def _num_eq(a, b) -> bool:
 def list_vitals(
     patient_id: int,
     encounter_id: Optional[int] = Query(None),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),   # the printed record asks for every reading (client, 31 Dec 2026)
     user=Depends(verify_jwt),
 ):
     """Return vitals history for a patient, most recent first."""

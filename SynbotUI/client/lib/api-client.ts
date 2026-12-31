@@ -2698,8 +2698,11 @@ export const api = {
       recordVitals: (p: Record<string, any>) => sendJson<any>('/nursing/vitals', 'POST', p),
       /** Correct a saved set of vitals (client, 23 Dec 2026): only the fields sent change; empty clears one. */
       correctVitals: (id: number | string, p: Record<string, any>) => sendJson<any>('/nursing/vitals/' + id, 'PATCH', p),
-      listVitals: (patientId: number | string, encounterId?: number | string) => {
-        const qs = encounterId ? '?encounter_id=' + encounterId : '';
+      listVitals: (patientId: number | string, encounterId?: number | string, limit?: number) => {
+        const q = new URLSearchParams();
+        if (encounterId) q.set('encounter_id', String(encounterId));
+        if (limit) q.set('limit', String(limit));
+        const qs = q.toString() ? '?' + q.toString() : '';
         return fetchRaw<any>('/nursing/vitals/' + patientId + qs);
       },
       createCarePlan: (p: Record<string, any>) => sendJson<any>('/nursing/care-plans', 'POST', p),
