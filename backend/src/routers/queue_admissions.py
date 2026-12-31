@@ -349,7 +349,7 @@ def decide_admission_request(
         if enc_id:
             try:
                 db.table(TABLE_ENCOUNTERS).update(
-                    {"bed_id": payload.bed_id, "ward_id": bed_ward_id, "encounter_type": "inpatient"}
+                    {"bed_id": payload.bed_id, "ward_id": bed_ward_id, "encounter_type": "inpatient", "results_plan": None}
                 ).eq("id", enc_id).execute()
             except Exception as exc:
                 logger.warning("Could not link encounter %s to bed %s: %s", enc_id, payload.bed_id, exc)

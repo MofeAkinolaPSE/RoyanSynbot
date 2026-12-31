@@ -277,7 +277,9 @@ def _enrich_bed_patients(beds: list) -> None:
                 b["patient_name"] = f"{fn} {ln}".strip() or None
                 b["patient_mrn"] = p.get("mrn")
 
-        # Newest non-discharged native encounter per occupant.
+        # The visit the bed holds, while it is open; else the occupant's newest non-discharged native encounter. The
+        # newest alone (before 31 Dec 2026) let a visit opened later - a pharmacy sale, a lab-only visit - take the
+        # ward's place, and every meal and service the ward added was billed on its own as an outpatient's.
         try:
             enc_rows = (
                 db.table(TABLE_ENCOUNTERS)
@@ -291,10 +293,13 @@ def _enrich_bed_patients(beds: list) -> None:
                 or []
             )
             enc_map: dict = {}
+            live = {(e["patient_id"], e["id"]) for e in enc_rows}
             for e in enc_rows:
                 enc_map.setdefault(e["patient_id"], e["id"])
             for b in beds:
-                b["current_encounter_id"] = enc_map.get(b.get("current_patient_id"))
+                held = b.get("current_encounter_id")
+                if not (held and (b.get("current_patient_id"), held) in live):
+                    b["current_encounter_id"] = enc_map.get(b.get("current_patient_id"))
         except Exception as exc:
             logger.warning("bed encounter enrichment failed: %s", exc)
 
@@ -560,7 +565,9 @@ def admit_patient(ward_id: int, bed_id: int, payload: AdmitRequest, user=Depends
     # Link the encounter to the bed/ward so the stay, the charges and the queue
     # all agree on where the patient is.
     if encounter_id:
-        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id}).eq("id", encounter_id).execute()
+        # 'coming back for results' ends: in a bed the patient is here. Left on, the stay was not found as the patient's
+        # open visit and the next sale opened a visit of its own (client, 31 Dec 2026)
+        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id, "results_plan": None}).eq("id", encounter_id).execute()
 
     audit_event(
         "patient_admitted_to_bed",
@@ -603,7 +610,7 @@ def ensure_inpatient_encounter(ward_id: int, bed_id: int, user=Depends(verify_jw
     )
     enc_id = encounter.get("id")
     if enc_id:
-        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id}).eq("id", enc_id).execute()
+        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id, "results_plan": None}).eq("id", enc_id).execute()
         db.table(TABLE_BEDS).update({"current_encounter_id": enc_id}).eq("id", bed_id).execute()
 
     audit_event("inpatient_encounter_opened",

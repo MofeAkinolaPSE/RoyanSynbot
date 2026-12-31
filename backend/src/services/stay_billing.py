@@ -378,6 +378,12 @@ def bill_stay(encounter_id: int, user: Dict[str, Any], notes: str = "Ward stay")
     several unpaid bills become one (client, 17 Dec 2026: the cashier saw one drug, not the stay). A bill with money on
     it stays as it is, and what came after goes on the next. Nothing new and one bill already: nothing is done."""
     from src.routers.billing_hospital import create_coverage_bill
+    from src.services.stay_visit import gather
+    try:     # what went on another visit of theirs during the stay comes onto it first (client, 31 Dec 2026)
+        gather(encounter_id, user)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("gathering the other visits onto stay %s", encounter_id)
     with tx() as conn:
         enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,))
         if not enc:

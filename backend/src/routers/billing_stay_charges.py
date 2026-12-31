@@ -258,6 +258,9 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
     if any(s.unit_price is not None for s in payload.services):      # a price typed instead of the list's
         from src.services.grants import require_prices
         require_prices(user)
+    from src.services.stay_visit import stay_for
+    with _tx() as conn:          # a patient in a bed: on the stay, whichever of their visits the screen had (client, 31 Dec 2026)
+        encounter_id = stay_for(conn, encounter_id) or encounter_id
     try:
         with _tx() as conn:
             ids = cashier_list.add_services(conn, encounter_id, [s.model_dump() for s in payload.services], user.get("sub") or "staff")

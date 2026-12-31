@@ -118,7 +118,13 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     """A patient's current non-discharged, native (not Hope-imported) encounter,
     if any — the single source of truth for "is this patient already on the
     queue," shared by both the open_encounter dedup check below and the
-    active-encounter lookup endpoint so the two can never drift apart."""
+    active-encounter lookup endpoint so the two can never drift apart.
+
+    A patient in a bed is on their stay: that visit is the one, whatever else is open (client, 31 Dec 2026: a pharmacy
+    sale opened a visit of its own for a ward patient, and the ward's meals and drugs were billed one by one on it)."""
+    stay = bed_stay(patient_id)
+    if stay:
+        return stay
     existing = (
         db.table(TABLE_ENCOUNTERS)
         .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,results_returned_at,payer_type,bed_id,arrival_priority,clinic_specialty")
@@ -132,6 +138,22 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     # One who went home to come back for a result is not on the queue: they can be seen for something else meanwhile.
     # Nor is one whose visit was left open on an earlier day: they came back, so it is a new visit (client, 17 Dec 2026).
     return next((e for e in existing if e.get("results_plan") != "returning" and not _left_open(e)), None)
+
+
+def bed_stay(patient_id: int | str) -> Optional[dict]:
+    """The open visit of the bed this patient is in, if they are in one."""
+    try:
+        beds = db.table("royan_beds").select("current_encounter_id").eq("current_patient_id", patient_id).execute().data or []
+        ids = [b["current_encounter_id"] for b in beds if b.get("current_encounter_id")]
+        if not ids:
+            return None
+        rows = (db.table(TABLE_ENCOUNTERS)
+                .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,results_returned_at,payer_type,bed_id,arrival_priority,clinic_specialty")
+                .in_("id", ids).neq("status", "discharged").is_("external_source", None).execute().data or [])
+        return rows[0] if rows else None
+    except Exception as exc:      # the lookup that follows still finds an open visit
+        logger.warning("Bed stay of patient %s not read: %s", patient_id, exc)
+        return None
 
 
 def _left_open(e: dict) -> bool:
@@ -1096,8 +1118,15 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
                 _ex(conn, """UPDATE royan_radiology_orders SET patient_pays = true WHERE encounter_id = %s AND radiology_catalog_id::text = ANY(%s)
                               AND NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source = 'radiology_order' AND i.source_id = royan_radiology_orders.id::text)""",
                     (eid, [str(i) for i in payload.patient_pays_scans]))
-    billed = stage_billing.bill_orders(int(eid), user) if tests or rx_rows else {"bills": [], "unpriced": []}
-    if payload.services:
+    # On the ward: what is added joins the stay and is billed with it, not on bills of its own (client, 31 Dec 2026)
+    on_ward = bool(encounter.get("bed_id")) or (encounter.get("encounter_type") or "outpatient") == "inpatient"
+    billed = stage_billing.bill_orders(int(eid), user) if (tests or rx_rows) and not on_ward else {"bills": [], "unpriced": []}
+    if payload.services and on_ward:
+        from src.services import cashier_list
+        with _tx() as conn:
+            cashier_list.add_services(conn, int(eid), [{"service_id": s.service_id, "quantity": s.quantity, "patient_pays": s.patient_pays}
+                                                       for s in payload.services], user.get("sub") or "cashier")
+    elif payload.services:
         from src.routers.billing_hospital import create_coverage_bill
         stamp = f"{datetime.now(timezone.utc).timestamp():.0f}"
         lines = [{"service_id": s.service_id, "service_code": others[s.service_id]["service_code"], "description": others[s.service_id]["name"],

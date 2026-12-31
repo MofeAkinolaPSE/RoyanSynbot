@@ -398,7 +398,25 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
                                      "entity": entity, "stage": stage}, user, "bill", bill_id)
     if bill_id:
         post_to_books("BILL", bill_id, user.get("sub"))
+        _watch_ward_split(encounter_id, bill_id, bill_number, user)
     return {"ok": True, "bill": _bill_with_amounts(bill), "items": item_rows, "coverage_quotes": quotes}
+
+
+def _watch_ward_split(encounter_id: int, bill_id: int, bill_number: Any, user: dict) -> None:
+    """Every bill is made here, so this is where a split is seen (client, 31 Dec 2026: a ward patient had a bill per meal,
+    each on a visit that was not the stay). A bill for a patient in a bed, on another visit than the stay, is written to the
+    audit log as ward_patient_billed_off_stay with both visits, and to the server log, so it is found the day it happens.
+    The bill itself is made as asked: discharge brings what is unpaid on it onto the stay (stay_visit.gather)."""
+    try:
+        from src.fin.db import tx as _tx
+        from src.services.stay_visit import stay_for
+        with _tx() as conn:
+            stay = stay_for(conn, int(encounter_id))
+        if stay:
+            logger.warning("Bill %s for a ward patient is on visit %s, not on the stay %s", bill_number, encounter_id, stay)
+            _audit("ward_patient_billed_off_stay", {"bill_number": bill_number, "visit": encounter_id, "stay": stay}, user, "bill", bill_id)
+    except Exception as exc:
+        logger.warning("Ward split check for bill %s failed: %s", bill_number, exc)
 
 
 @router.post("/bills/from-encounter", status_code=201)
