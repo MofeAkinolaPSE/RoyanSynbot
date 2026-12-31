@@ -313,6 +313,35 @@ export function ReferredPatients() {
 
 // ── Referring doctors: the list, dues, Mark paid, rate ──────────────────────
 
+const low = (v: unknown) => String(v ?? "").toLowerCase();
+const n0 = (v: unknown) => Number(v) || 0;
+
+/** The doctors' dues a search, a filter and a sort leave: every word must be found in the doctor or a client they sent. */
+export function filterDues(rows: any[], q: string, show: string, sort: string): any[] {
+  const words = low(q).split(/\s+/).filter(Boolean).map((w) => w.replace(/^dr\.?$/, "")).filter(Boolean);
+  const out = rows.filter((d) => {
+    if (show === "to_pay" && !(n0(d.rebate_to_pay) > 0)) return false;
+    if (show === "expected" && !(n0(d.expected) > 0)) return false;
+    if (show === "earlier" && !(n0(d.earlier) > 0)) return false;
+    if (show === "paid" && !(n0(d.rebate_paid) > 0)) return false;
+    if (show === "no_bank" && d.bank_name) return false;
+    if (!words.length) return true;
+    const hay = [d.name, d.facility, d.bank_name, d.account_name, d.account_number, d.phone,
+      ...(d.lines ?? []).map((l: any) => l.patient_name)].map(low).join(" | ");
+    return words.every((w) => hay.includes(w));
+  });
+  if (sort === "to_pay") out.sort((a, b) => n0(b.rebate_to_pay) + n0(b.earlier) - n0(a.rebate_to_pay) - n0(a.earlier));
+  if (sort === "clients") out.sort((a, b) => n0(b.clients) - n0(a.clients));
+  if (sort === "name") out.sort((a, b) => low(a.name).localeCompare(low(b.name)));
+  return out;
+}
+
+/** The total row of the doctors shown. */
+export function sumDues(rows: any[]) {
+  const s = (k: string) => Math.round(rows.reduce((t, d) => t + n0(d[k]), 0) * 100) / 100;
+  return { clients: s("clients"), services: s("services"), amount: s("amount"), paid: s("paid"), total_rebate: s("total_rebate"), rebate_to_pay: s("rebate_to_pay"), expected: s("expected") };
+}
+
 export function ReferringDoctors() {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -330,8 +359,15 @@ export function ReferringDoctors() {
   const [show, setShow] = useState("");       // which doctors: active, on the list only, paid a rebate or not
   const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search, show], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, show: show || undefined, include_inactive: true, limit: 200 }) });
   const payments = useQuery({ queryKey: ["scancare-rebate-payments"], queryFn: () => api.hospital.radiology.rebatePayments() });
-  const dueRows: any[] = dues.data?.doctors ?? [];
-  const t = dues.data?.totals ?? {};
+  const allDues: any[] = dues.data?.doctors ?? [];
+  // Find a doctor in the dues (client, 31 Dec 2026: "Scancare referring doctors need search name"): by the doctor's
+  // name, clinic, bank or account number, or the name of a client they sent; narrowed to who is owed, and sorted.
+  const [dueQ, setDueQ] = useState("");
+  const [dueShow, setDueShow] = useState("");
+  const [dueSort, setDueSort] = useState("");
+  const dueRows: any[] = filterDues(allDues, dueQ, dueShow, dueSort);
+  const narrowed = dueRows.length !== allDues.length;
+  const t = narrowed ? sumDues(dueRows) : (dues.data?.totals ?? {});
   const list: any[] = doctors.data?.referrers ?? [];
   const rate = dues.data?.rate_percent ?? 5;
   const labRate = dues.data?.lab_rate_percent;
@@ -401,6 +437,33 @@ export function ReferringDoctors() {
                 { key: "expected", label: "When clients pay" }, { key: "earlier", label: "Unpaid from before" }]} />
             </div>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-tour-id="scancare-dues-search">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input className="h-9 w-72 pl-8" placeholder="Search doctor, clinic, bank or a client…" value={dueQ} onChange={(e) => setDueQ(e.target.value)} aria-label="Search the doctors' dues" />
+              {dueQ && <button type="button" className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground" onClick={() => setDueQ("")} aria-label="Clear the search"><X className="h-4 w-4" /></button>}
+            </div>
+            <select className="h-9 rounded-md border bg-background px-2 text-sm" value={dueShow} onChange={(e) => setDueShow(e.target.value)} aria-label="Which doctors">
+              <option value="">All doctors</option>
+              <option value="to_pay">To pay now</option>
+              <option value="expected">Waiting for clients to pay</option>
+              <option value="earlier">Unpaid from before</option>
+              <option value="paid">Paid out already</option>
+              <option value="no_bank">No bank details</option>
+            </select>
+            <select className="h-9 rounded-md border bg-background px-2 text-sm" value={dueSort} onChange={(e) => setDueSort(e.target.value)} aria-label="Sort by">
+              <option value="">Sort: as listed</option>
+              <option value="to_pay">Most to pay first</option>
+              <option value="clients">Most clients first</option>
+              <option value="name">By name, A to Z</option>
+            </select>
+            {narrowed && (
+              <span className="text-xs text-muted-foreground">
+                {dueRows.length} of {allDues.length} doctors{" "}
+                <button type="button" className="text-primary hover:underline" onClick={() => { setDueQ(""); setDueShow(""); }}>Show all</button>
+              </span>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {dues.isLoading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
@@ -412,7 +475,7 @@ export function ReferringDoctors() {
               </TableRow></TableHeader>
               <TableBody>
                 {dueRows.length === 0 ? (
-                  <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No referrals from outside doctors in this period.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">{allDues.length && narrowed ? "No doctor matches. Change the search or the filter, or press Show all." : "No referrals from outside doctors in this period."}</TableCell></TableRow>
                 ) : dueRows.map((d) => (
                   <Fragment key={d.referrer_id}>
                     <TableRow>
@@ -458,7 +521,7 @@ export function ReferringDoctors() {
                 ))}
                 {dueRows.length > 1 && (
                   <TableRow className="bg-muted/40 font-semibold">
-                    <TableCell>Total</TableCell>
+                    <TableCell>{narrowed ? `Total of these ${dueRows.length}` : "Total"}</TableCell>
                     <TableCell className="text-right tabular-nums">{t.clients}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
