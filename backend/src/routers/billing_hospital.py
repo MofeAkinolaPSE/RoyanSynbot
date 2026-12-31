@@ -779,6 +779,16 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
     bill["add_ons"], bill["added_to"] = _add_ons(bill)
+    bill["stay_others"] = []
+    if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed"):
+        try:     # the patient's other bills from this stay, on another visit of theirs (client, 31 Dec 2026)
+            from src.fin.db import tx as _tx
+            from src.services.stay_visit import others
+            with _tx() as _c:
+                bill["stay_others"] = [{"id": o["id"], "bill_number": o["bill_number"], "what": o["what"], "amount": o["patient_balance"],
+                                        "can_move": o["can_move"]} for o in others(_c, int(bill["encounter_id"]))]
+        except Exception as exc:
+            logger.warning("Other bills of the stay of bill %s not read: %s", bill_id, exc)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
             "pharmacy_unchecked": unchecked, "with_pharmacy": with_pharmacy, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
 

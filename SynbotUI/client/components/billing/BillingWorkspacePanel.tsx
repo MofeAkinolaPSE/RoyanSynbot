@@ -44,6 +44,7 @@ import { PayAfterCareButton, PayAfterCareTag } from "@/components/billing/PayAft
 import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
 import { BillHeldBack } from "@/components/billing/BillHeldBack";
+import { StayOtherBills } from "@/components/billing/StayOtherBills";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDialog";
 import { PrintReceipt, receiptUrl } from "@/components/billing/PrintReceipt";
@@ -574,6 +575,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </div>
                   )}
                   {replaced}
+                  <StayOtherBills bill={bill} onDone={(id) => { setBillId(id); invalidateAll(); }} />
                   <InvoiceRecalls kind="BILL" id={bill.id} />
                   {isOpen && outstanding > 0 && items.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 rounded-md border bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-check-first">

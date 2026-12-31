@@ -397,6 +397,12 @@ def bill_stay(encounter_id: int, user: Dict[str, Any], notes: str = "Ward stay")
             bills.append(_join(encounter_id, entity, held[entity], new, user, notes))
         elif new:
             bills.append(create_coverage_bill(encounter_id, int(enc["patient_id"]), new, user, entity=entity, stage="services", notes=notes)["bill"])
+    if bills:
+        with tx() as conn:   # left owing: the amount said on the bill follows what is owed now
+            ex(conn, """UPDATE royan_encounters SET discharge_owing_amount = (SELECT COALESCE(SUM(GREATEST(b.patient_balance - COALESCE((SELECT SUM(p.amount)
+                                FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void'), 0), 0)), 0)
+                                FROM royan_billing b WHERE b.encounter_id = %s AND b.status IN ('pending', 'partial', 'disputed'))
+                        WHERE id = %s AND discharge_owing_at IS NOT NULL""", (encounter_id, encounter_id))
     return {"bills": bills, "total": round(sum(i["quantity"] * i["unit_price"] for g in groups.values() for i in g), 2),
             "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]]}
 

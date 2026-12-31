@@ -167,6 +167,21 @@ def bill_the_stay(encounter_id: int, user=Depends(verify_jwt)):
     return {"ok": True, **out, "stay_bills": bills}
 
 
+@router.post("/encounters/{encounter_id}/gather-stay", status_code=201)
+def gather_stay(encounter_id: int, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The patient's bills from the stay that went on another visit of theirs come onto the stay, and the stay is billed
+    as one bill (client, 31 Dec 2026: a ward patient had a bill per meal beside the stay bill). Before or after discharge."""
+    from src.services import stay_billing
+    from src.services.stay_visit import gather
+    out = gather(encounter_id, user)
+    if not out["voided"] and not out["visits"]:
+        raise HTTPException(status_code=409, detail="No bill of this patient's other visits can come onto this stay: each has money, a discount or a claim on it, or a line that is billed apart (a scan, a consultation).")
+    billed = stay_billing.bill_stay(encounter_id, user)
+    invalidate_cache_tags("billing", "hospital")
+    bill = next((b for b in billed["bills"] if b), None)
+    return {"ok": True, "voided": out["voided"], "bill": _bill_with_amounts(_get_bill(int(bill["id"]))) if bill and bill.get("id") else None}
+
+
 @router.post("/encounters/{encounter_id}/charges", status_code=201)
 def add_encounter_charge(
     encounter_id: int, payload: EncounterChargeCreate, user=Depends(verify_jwt)
