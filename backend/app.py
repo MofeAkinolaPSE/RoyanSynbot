@@ -894,7 +894,8 @@ async def _store_links():
 
 @app.on_event("startup")
 async def _urology_emails():
-    """Every 10 minutes: email the doctor whose urology follow-up is ready for review (UroFollow minutes, 22 Dec 2026)."""
+    """Every 10 minutes: Royan's verified results complete their follow-ups (also when nobody has the pages open, 2 Jan
+    2027), then the doctor whose urology follow-up is ready for review is emailed (UroFollow minutes, 22 Dec 2026)."""
     from src.services.leader import is_leader
     if not is_leader():
         return
@@ -904,6 +905,10 @@ async def _urology_emails():
         from src.services import urology
         await asyncio.sleep(60)
         while True:
+            try:
+                await asyncio.to_thread(urology.sync_all_results)
+            except Exception:
+                logging.exception("urology follow-up results sync failed")
             try:
                 out = await asyncio.to_thread(urology.email_doctors)
                 if out.get("sent") or out.get("failed"):
