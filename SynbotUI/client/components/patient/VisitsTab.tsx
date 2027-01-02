@@ -56,7 +56,12 @@ export function VisitsTab({ patientId, mrn, onOpenStory }: {
               </TableCell>
               <TableCell className="max-w-[260px] text-xs">{v.chief_complaint || <span className="text-muted-foreground">—</span>}</TableCell>
               <TableCell className="text-xs">{v.consulting_doctor || <span className="text-muted-foreground">—</span>}</TableCell>
-              <TableCell className="text-xs text-muted-foreground">{whatHappened(v.counts) || "—"}</TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                {whatHappened(v.counts) || "—"}
+                {!v.counts?.notes && !v.is_migrated && String(v.encounter_type ?? "") !== "inpatient" && (
+                  <Badge variant="outline" className="ml-1.5 h-4 border-amber-500/50 bg-amber-500/10 px-1 text-xs text-amber-800 dark:text-amber-300">No note written</Badge>
+                )}
+              </TableCell>
               <TableCell>
                 <Badge variant="outline" className={cn("text-xs capitalize", v.status === "past_visit" ? "text-muted-foreground" : encounterStatusColor(v.status))}>{String(v.status ?? "—").replace(/_/g, " ")}</Badge>
               </TableCell>

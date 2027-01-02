@@ -14,6 +14,7 @@ import { api } from "@/lib/api-client";
 
 type Visit = { encounter_id: number; patient_id: number; patient_name: string; mrn: string; visit_at: string; status: string; queue_number?: string; chief_complaint?: string; saved_at?: string; missing?: string[]; about?: string };
 const when = (v?: string) => (v ? new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const beforeToday = (v?: string) => !!v && new Date(v).toLocaleDateString("en-CA") < new Date().toLocaleDateString("en-CA");
 
 export function NotesToFinish() {
   const { roles } = useAuth();
@@ -38,7 +39,10 @@ export function NotesToFinish() {
           </p>
         )}
       </div>
-      <Button size="sm" className="h-8" variant={draft ? "default" : "outline"} onClick={() => { setList(false); setOpen(v); }}>{draft ? "Finish the note" : "Write the note"}</Button>
+      <Button size="sm" className="h-8" variant={draft ? "default" : "outline"} onClick={() => { setList(false); setOpen(v); }}
+        title={!draft && beforeToday(v.visit_at) ? "Written now for that day: it is saved as a late entry" : undefined}>
+        {draft ? "Finish the note" : beforeToday(v.visit_at) ? "Write the note (late entry)" : "Write the note"}
+      </Button>
     </li>
   );
   return (
@@ -65,6 +69,7 @@ export function NotesToFinish() {
           {none.length > 0 && (
             <section>
               <h3 className="mb-1 flex items-center gap-1.5 text-sm font-semibold"><NotebookPen className="h-4 w-4" /> No note written, last 14 days ({none.length})</h3>
+              <p className="mb-1.5 text-xs text-muted-foreground">Patients you saw with no note. A note written now for an earlier day goes on that visit and says it is a late entry. Older visits: the patient's record, Visits, Add note.</p>
               <ul className="divide-y rounded-md border bg-card">{none.map((v) => row(v, false))}</ul>
             </section>
           )}

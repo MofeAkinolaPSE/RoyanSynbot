@@ -4,8 +4,7 @@ Moved unchanged out of queue_clinical.py (stage 2, Dec 2026). Its routes are on 
 address is as it was; queue_clinical re-exports everything here, so imports from it keep working."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from typing import Optional
@@ -21,28 +20,15 @@ from src.routers.queue_clinical import EncounterNoteCreate, _get_encounter, _onl
 
 # ─── Encounter Notes ──────────────────────────────────────────────────────────
 
-_LAGOS = ZoneInfo("Africa/Lagos")
-
-
-def _lagos_day(value) -> Optional[date]:
-    """The calendar day, in Lagos, of a timestamp (a datetime or its ISO text); None when there is none."""
-    if not value:
-        return None
-    try:
-        t = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(_LAGOS).date()
-
-
 @router.post("/encounters/{encounter_id}/notes", status_code=201)
 def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Depends(verify_jwt)):
     """Add a clinical note to an encounter, either free-text (note_type) or
     picked from the Notes Master catalog (note_title_id — resolves note_type
     from the title's category and denormalizes the title text onto the row)."""
     encounter = _get_encounter(encounter_id)
-    visit_day = _lagos_day(encounter.get("created_at"))
-    late = visit_day is not None and visit_day < _lagos_day(datetime.now(timezone.utc))
+    from src.services.late_note import LAGOS, late_for
+    visit_day = late_for(encounter)          # an outpatient visit of a day gone by: not a ward stay, not waiting for results
+    late = visit_day is not None
     if late:       # a note on a day gone by: a clinician's, and it says it was written later (client, 2 Jan 2027)
         from src.services.note_drafts import CLINICIANS
         if not {str(r).lower() for r in user.get("roles") or []} & CLINICIANS:
@@ -109,7 +95,7 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
     if late:
         # stands under the note on every screen and print: when it was written and for which day. The visit is not begun
         # again nor put back on a queue (client, 2 Jan 2027)
-        written = datetime.now(timezone.utc).astimezone(_LAGOS)
+        written = datetime.now(LAGOS)
         try:
             if note.get("id"):
                 db.table(TABLE_NOTE_ADDENDA).insert({

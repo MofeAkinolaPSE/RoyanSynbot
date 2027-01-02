@@ -181,6 +181,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     refetchInterval: 15_000,
   });
   const encounter = encData?.encounter ?? initialEncounter;
+  // a visit of a day gone by, not a ward stay nor waiting for results: a note now is a late entry, with no orders (2 Jan 2027)
+  const lateFor: string | null = encData?.late_note_for
+    ? new Date(encData.late_note_for + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null;
   const labOrders: any[] = encData?.lab_orders ?? [];
   const prescriptions: any[] = encData?.prescriptions ?? [];
 
@@ -971,6 +974,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       vitalsLine={vitalsText(latestVitals)}
                       department={encounter?.department}
                       resume={resumeNote}
+                      lateFor={lateFor}
                       onSigned={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["notes-to-finish"] }); setTab("orders"); }}
                     />
                   ) : (

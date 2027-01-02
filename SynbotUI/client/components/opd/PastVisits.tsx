@@ -118,14 +118,19 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                   {v.consulting_doctor ? ` · Dr ${String(v.consulting_doctor).replace(/^dr\.?\s*/i, "")}` : ""}
                 </p>
               </div>
-              <Badge variant="outline" className={cn("shrink-0 text-xs", v.notes.length ? "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300" : "text-muted-foreground")}>
-                {v.notes.length} note{v.notes.length === 1 ? "" : "s"}
+              <Badge variant="outline" className={cn("shrink-0 text-xs", v.notes.length ? "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300"
+                : v.is_migrated ? "text-muted-foreground" : "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300")}>
+                {v.notes.length ? `${v.notes.length} note${v.notes.length === 1 ? "" : "s"}` : v.is_migrated ? "0 notes" : "No note written"}
               </Badge>
             </button>
             {isOpen && (
               <div className="space-y-2 border-t px-3 py-2.5">
                 {v.notes.length === 0 ? (
-                  <p className="text-xs italic text-muted-foreground">No notes were written on this visit.</p>
+                  v.is_migrated || v.encounter_type === "inpatient" ? <p className="text-xs italic text-muted-foreground">No notes were written on this visit.</p> : (
+                    <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+                      <b>No note was written on this visit.</b> To write it now, press <b>Add a note to this visit</b> below: it is saved as a late entry.
+                    </p>
+                  )
                 ) : v.notes.map((n: any) => (
                   <div key={n.id} className={cn("rounded-md border-l-4 bg-background px-3 py-2", isNursingNote(n) ? "border-l-rose-400" : "border-l-blue-500")}>
                     <p className="mb-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
