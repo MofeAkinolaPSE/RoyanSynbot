@@ -33,6 +33,7 @@ import {
   Database,
   Syringe,
   Wrench,
+  Wand2,
   Boxes,
   BookOpen,
   Inbox,
@@ -573,6 +574,13 @@ const PAGES: NavItem[] = [
     href: "/admin/registrations",
     roles: ["admin"],
     tourDescription: "Approve or decline staff who have registered themselves and are waiting for access.",
+  },
+  {
+    label: "Roy fixes",
+    icon: Wand2,
+    href: "/admin/roy-fixes",
+    roles: ["admin", "roy_fixer"],
+    tourDescription: "Fixes Roy prepared from the records, waiting for a decision, and every fix done with who confirmed it. Nothing changes until someone presses Confirm.",
   },
   {
     label: "Reliability Console",

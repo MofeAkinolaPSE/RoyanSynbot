@@ -85,7 +85,8 @@ def test_chat_response_contract_shape(monkeypatch):
     assert_status(r, 200)
     body = r.json()
 
-    assert set(body.keys()) == {"answer", "bot", "sources", "links", "orchestration"}
+    assert set(body.keys()) == {"answer", "bot", "sources", "links", "orchestration", "fixes"}    # fixes: Roy fixes, 2 Jan 2027
+    assert body["fixes"] == []
     assert isinstance(body["answer"], str)
     assert isinstance(body["bot"], str)
     assert isinstance(body["sources"], list)

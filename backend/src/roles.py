@@ -16,6 +16,8 @@ from src.constants import STAFF_ROLES
 
 # Roles that are not a member of staff's job, so they are not in constants.STAFF_ROLES (nor on the sign-up form).
 SIGNING_TABLET = "signing_tablet"
+# An add-on to a person's own role (client, 2 Jan 2027): they may confirm the fixes Roy proposes. Admins have it already.
+ROY_FIXER = "roy_fixer"
 
 ROLE_CATALOG: List[Dict[str, Any]] = [
     {"key": "doctor", "label": "Doctor", "team": "Doctors",
@@ -69,9 +71,12 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
     {"key": SIGNING_TABLET, "label": "Signing tablet (device)", "team": "Operations",
      "about": "For the tablet patients sign on, not for a person. It opens the signing page only, stays signed in, and cannot "
               "open patients, bills or any other page. It holds no other role."},
+    {"key": ROY_FIXER, "label": "Roy fixes (add-on)", "team": "Admin",
+     "about": "Add to the person's own role: they may confirm the fixes Roy proposes (Roy fixes page, and in the chat). "
+              "Admins have it already."},
 ]
 
-assert {r["key"] for r in ROLE_CATALOG} == set(STAFF_ROLES) | {"viewer", SIGNING_TABLET}, "ROLE_CATALOG must match constants.STAFF_ROLES"
+assert {r["key"] for r in ROLE_CATALOG} == set(STAFF_ROLES) | {"viewer", SIGNING_TABLET, ROY_FIXER}, "ROLE_CATALOG must match constants.STAFF_ROLES"
 
 # accepted for accounts created before the catalogue (not offered for new accounts)
 LEGACY_ALIASES = {"sales"}
