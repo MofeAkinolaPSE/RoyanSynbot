@@ -12,6 +12,7 @@ import { api } from "@/lib/api-client";
 import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { NotAdmitted } from "@/components/nursing/NotAdmitted";
 
 /**
  * Patients a doctor has asked to admit, waiting on a nurse.
@@ -123,6 +124,7 @@ export function AdmissionRequestsCard({
       </CardHeader>
 
       <CardContent className="space-y-2 pt-0">
+        <NotAdmitted />
         {isLoading ? (
           <div className="flex justify-center py-6">
             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />

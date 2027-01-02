@@ -1,3 +1,4 @@
+import { CareSettingWarning } from "@/components/nursing/NotAdmitted";
 import { EditVitals, VitalsCorrected } from "@/components/nursing/EditVitals";
 import { DurationInput } from "@/components/shared/DurationInput";
 import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
@@ -1972,9 +1973,9 @@ export default function PatientProfile() {
                   <SelectItem value="outpatient">Outpatient</SelectItem>
                   <SelectItem value="inpatient">Inpatient</SelectItem>
                   <SelectItem value="emergency">Emergency</SelectItem>
-                  <SelectItem value="day_case">Day Case</SelectItem>
                 </SelectContent>
               </Select>
+              <CareSettingWarning value={encounterForm.encounter_type} />
             </div>
             <div className="space-y-1">
               <Label>Department</Label>

@@ -48,9 +48,43 @@ def create_fiscal_year(conn, ctx, start_date: dt.date) -> Dict[str, Any]:
     return fy
 
 
+def _open_next_year(conn, entity_id: str, on: dt.date) -> Optional[Dict[str, Any]]:
+    """The new year has started and nobody opened it in the books (2 Jan 2027: Royan's books had years up to 2026 only, so
+    from 1 January every bill and payment failed to post). A posting dated in the year right after the last one opens that
+    year, with its twelve months, and finance is told. A date further off still needs finance to create the year."""
+    last = q1(conn, "SELECT end_date FROM fin_fiscal_years WHERE legal_entity_id=%s ORDER BY end_date DESC LIMIT 1", (entity_id,))
+    if not last:
+        return None
+    start = last["end_date"] + dt.timedelta(days=1)
+    if not (start <= on <= _month_end(_add_months(start, 11))):
+        return None
+    from src.fin.context import system_context
+    ex(conn, "SAVEPOINT open_next_year")
+    try:
+        create_fiscal_year(conn, system_context(conn, entity_id=str(entity_id)), start)
+        ex(conn, "RELEASE SAVEPOINT open_next_year")
+    except Exception:
+        ex(conn, "ROLLBACK TO SAVEPOINT open_next_year")
+        return None
+    ex(conn, "SAVEPOINT tell_next_year")
+    try:
+        from src.services.staff_workspace import notify
+        name = (q1(conn, "SELECT name FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("name") or "the company"
+        people = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND roles && %s::text[]", (["admin", "finance"],))]
+        notify(conn, people, "system", "info", f"Roy Books opened {start.year} for {name}",
+               f"The first posting of {start:%d %b %Y} opened the new financial year, with its twelve months, so bills and payments "
+               "keep reaching the books. Check it in Roy Books, Period close.", link_type="url", link_id="/finance/books/close")
+        ex(conn, "RELEASE SAVEPOINT tell_next_year")
+    except Exception:
+        ex(conn, "ROLLBACK TO SAVEPOINT tell_next_year")
+    return q1(conn, "SELECT * FROM fin_periods WHERE legal_entity_id=%s AND %s BETWEEN start_date AND end_date", (entity_id, on))
+
+
 def period_for(conn, entity_id: str, on: dt.date) -> Dict[str, Any]:
     p = q1(conn, """SELECT * FROM fin_periods WHERE legal_entity_id=%s AND %s BETWEEN start_date AND end_date""",
            (entity_id, on))
+    if not p:
+        p = _open_next_year(conn, entity_id, on)
     if not p:
         raise FinError("PERIOD_NOT_FOUND", f"No financial period covers {on:%d %b %Y}. Create the fiscal year first.",
                        {"date": on.isoformat()})

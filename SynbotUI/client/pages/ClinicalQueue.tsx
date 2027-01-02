@@ -1,3 +1,4 @@
+import { CareSettingWarning } from "@/components/nursing/NotAdmitted";
 import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { PayerTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
@@ -1152,9 +1153,9 @@ export default function ClinicalQueue() {
                   <SelectItem value="outpatient">Outpatient</SelectItem>
                   <SelectItem value="inpatient">Inpatient</SelectItem>
                   <SelectItem value="emergency">Emergency</SelectItem>
-                  <SelectItem value="day_case">Day Case</SelectItem>
                 </SelectContent>
               </Select>
+              <CareSettingWarning value={openEncForm.encounter_type} />
             </div>
             <div className="space-y-1">
               <Label>Department</Label>

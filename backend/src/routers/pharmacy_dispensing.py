@@ -262,7 +262,10 @@ def _attach_hmo_state(rxs: list) -> None:
         from src.fin.db import q as _q, tx as _tx
         with _tx() as conn:
             rows = _q(conn, """
-                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed, p.price_confirmed_at, e.pay_after_care_at IS NOT NULL AS after_care,
+                SELECT p.id, e.payer_type, e.encounter_type, p.price_confirmed_at,
+                       EXISTS (SELECT 1 FROM royan_beds bd WHERE bd.current_encounter_id = e.id) AS in_bed,
+                       EXISTS (SELECT 1 FROM royan_admission_requests r WHERE r.encounter_id = e.id AND r.status = 'pending') AS waiting_bed,
+                       EXISTS (SELECT 1 FROM royan_emergencies m WHERE m.encounter_id = e.id AND m.closed_at IS NULL) AS emergency, e.pay_after_care_at IS NOT NULL AS after_care,
                        b.status AS bill_status, b.released_at IS NOT NULL AS released,
                        (SELECT COALESCE(SUM(y.patient_balance), 0) FROM royan_bill_items x JOIN royan_billing y ON y.id = x.billing_id
                          WHERE x.source = 'prescription_change' AND x.source_id LIKE p.id::text || ':%%' AND y.status NOT IN ('void', 'paid', 'waived')) AS extra_due,
@@ -288,7 +291,13 @@ def _attach_hmo_state(rxs: list) -> None:
             rx["given"] = float(s.get("given") or 0)
             rx["issues"] = [i for i in (s.get("issues") or []) if float(i["quantity"] or 0) > 0]      # each issue, less what came back
             rx["payer"] = rx.get("payer_type") or (s.get("payer_type") or "private").lower()
-            rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
+            # Admitted means in a bed (client, 2 Jan 2027: two outpatients showed Admitted; their visits had been opened
+            # as Inpatient with no bed). Otherwise say what it is: waiting for a bed, an emergency, a day case, or a visit
+            # marked inpatient that is not (it can be put back to outpatient from here).
+            kind = (s.get("encounter_type") or "outpatient")
+            rx["inpatient"] = bool(s.get("in_bed"))
+            rx["care"] = ("ward" if s.get("in_bed") else "waiting_bed" if s.get("waiting_bed") else "emergency" if s.get("emergency") or kind == "emergency"
+                          else "not_admitted" if kind != "outpatient" else None)
             # a private patient's drug: "Submitted for payment" once its price is confirmed, "Paid" when the cashier has the money
             if rx["payer"] == "private" and not rx.get("is_open") and (rx.get("status") or "pending") == "pending" and s.get("bill_number"):
                 paid = s.get("bill_status") in ("paid", "waived") or s.get("released")
