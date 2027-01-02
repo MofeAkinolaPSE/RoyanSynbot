@@ -242,10 +242,16 @@ def overview(user: Dict[str, Any]) -> Dict[str, Any]:
         rows = q(conn, "SELECT * FROM royan_roy_fixes ORDER BY id DESC LIMIT 200")
         ids = {str(r[k]) for r in rows for k in ("proposed_by", "decided_by") if r.get(k)}
         names = {i: _who(conn, i) for i in ids}
+        names["system"] = "Roy's check"
         m = mode(conn)
+        from src.services import roy_checks
+        problems = roy_checks.open_problems(conn)
+        last_check = roy_checks.last_run(conn)
     cards = [_card(r, names) for r in rows]
+    on_problems = {p["fix"]["id"] for p in problems if p.get("fix")}
     return {"mode": m, "can_set_mode": "admin" in (user.get("roles") or []),
-            "waiting": [c for c in cards if c["status"] == "proposed"],
+            "problems": problems, "last_check": last_check, "checks": roy_checks.catalogue(),
+            "waiting": [c for c in cards if c["status"] == "proposed" and c["id"] not in on_problems],
             "history": [c for c in cards if c["status"] != "proposed"],
             "catalogue": [{"key": f.key, "title": f.title, "about": f.about, "undoable": bool(f.undo), "money": f.money}
                           for f in REGISTRY.values()]}

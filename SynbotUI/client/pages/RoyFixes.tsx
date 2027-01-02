@@ -4,7 +4,8 @@
  * For admins and the Roy fixes right (backend routers/roy_fixes.py).
  */
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Wand2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ArrowUpRight, Loader2, RefreshCw, Wand2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
@@ -20,6 +21,8 @@ const when = (s?: string | null) => (s ? new Date(s).toLocaleString([], { day: "
 
 export default function RoyFixes() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const check = useMutation({ mutationFn: () => api.admin.royFixes.runChecks(), onSuccess: () => void qc.invalidateQueries({ queryKey: ["roy-fixes"] }) });
   const q = useQuery({ queryKey: ["roy-fixes"], queryFn: () => api.admin.royFixes.list(), refetchInterval: 60_000 });
   const setMode = useMutation({
     mutationFn: (m: string) => api.admin.royFixes.setMode(m),
@@ -59,6 +62,29 @@ export default function RoyFixes() {
             </CardContent>
           </Card>
 
+          <Card data-tour-id="roy-problems">
+            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+              <CardTitle className="text-base">Problems Roy found ({d.problems.length})</CardTitle>
+              <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={check.isPending} onClick={() => check.mutate()}>
+                {check.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Check now
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-muted-foreground">Roy checks the records every 30 minutes{d.last_check ? `, last ${when(d.last_check)}` : ""}. A problem leaves this list when it is fixed.</p>
+              {d.problems.length === 0 ? <p className="text-sm text-muted-foreground">Nothing found.</p>
+                : <div className="grid gap-2 md:grid-cols-2">{d.problems.map((p: any) => (
+                    <div key={p.id} className="rounded-lg border p-3 text-sm">
+                      <p className="font-semibold">{p.title}</p>
+                      <p className="text-xs text-muted-foreground">{p.target}</p>
+                      {p.note && <p className="mt-1 text-xs">{p.note}</p>}
+                      <p className="mt-1 text-xs text-muted-foreground">Found {when(p.first_seen)}</p>
+                      {p.fix ? <FixCard fix={p.fix} compact />
+                        : p.link && <Button size="sm" variant="outline" className="mt-2 h-7 gap-1 text-xs" onClick={() => navigate(p.link)}>Open the page <ArrowUpRight className="h-3 w-3" /></Button>}
+                    </div>
+                  ))}</div>}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">Waiting for a decision ({d.waiting.length})</CardTitle></CardHeader>
             <CardContent>
@@ -86,8 +112,14 @@ export default function RoyFixes() {
           </Card>
 
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-base">What Roy can fix</CardTitle></CardHeader>
-            <CardContent>
+            <CardHeader className="pb-2"><CardTitle className="text-base">What Roy checks and fixes</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              <ul className="space-y-1 text-sm">
+                {d.checks.map((c: any) => (
+                  <li key={c.key}><span className="font-medium">{c.title}</span>: <span className="text-muted-foreground">{c.about}</span></li>
+                ))}
+              </ul>
+              <p className="text-xs font-medium text-muted-foreground">The fixes</p>
               <ul className="space-y-1 text-sm">
                 {d.catalogue.map((c: any) => (
                   <li key={c.key}><span className="font-medium">{c.title}</span>: <span className="text-muted-foreground">{c.about}{c.undoable ? " Can be undone for 24 hours." : ""}</span></li>

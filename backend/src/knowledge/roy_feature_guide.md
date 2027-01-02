@@ -637,10 +637,11 @@ id: roy-fixes
 menu: Roy fixes
 route: /admin/roy-fixes
 roles: admin
-keywords: roy fixes, fix it, fix this, can roy fix, let roy fix, roy fix, confirm fix, undo fix, fix history, proposed fix, fixes waiting, make outpatient fix, one-off prescription fix, cancel admission request, open financial year, roy fixes right, suggest only
+keywords: roy fixes, problems roy found, any problems, check now, roy checks, morning check, fix it, fix this, can roy fix, let roy fix, roy fix, confirm fix, undo fix, fix history, proposed fix, fixes waiting, make outpatient fix, one-off prescription fix, cancel admission request, open financial year, roy fixes right, suggest only
 
 Roy fixes problems he finds in the records, but only when an admin (or someone given the **Roy fixes (add-on)** right on User Access) confirms. In the chat, ask about the patient or the problem; when a fix applies, a card under Roy's answer shows exactly what will change, with **Confirm** and **Not now**. Nothing changes until Confirm, and if the record changed since the preview it stops and shows the new one.
 - The fixes so far: **Make the visit outpatient** (opened as Inpatient with no bed), **Make the drug a one-off prescription** (a ward prescription for a patient not on a ward), **Cancel the admission request** (nobody acting on it for a day, or the visit closed), **Open the next financial year** (Roy Books).
+- Roy also checks the records himself every 30 minutes: **Problems Roy found** on the Roy fixes page lists what he found, each with its fix ready to confirm, or **Open the page** where it is fixed by hand. **Check now** runs the checks at once. The admins are told of new problems, and get a morning summary from 07:30. In the chat, ask "any problems today?".
 - The **Roy fixes** page lists the fixes waiting for a decision and every fix done, who confirmed it and what changed. **Undo** is there for 24 hours for the fixes that can be undone.
 - An admin can set Roy fixes to **On**, **Suggest only** (Roy prepares fixes, nobody can run them) or **Off**.
 - Roy never prescribes, discharges, takes or refunds payments, changes amounts, deletes anything or changes who has access.

@@ -527,6 +527,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/admin/roy-fixes": { title: "Roy fixes", summary: "Fixes Roy prepared from the records: confirm them, or undo one.", steps: [
     s("Ask Roy", "In the chat, ask about the patient or the problem. When Roy knows how to correct it, a card under his answer shows exactly what will change, with Confirm and Not now. Nothing changes until Confirm.", "Roy fixes"),
+    s("Problems Roy found", "Roy checks the records every 30 minutes. Each problem shows where it is and, when he has a fix, its card; otherwise Open the page takes you where it is fixed. Check now runs the checks at once.", "Problems Roy found"),
     s("Waiting for a decision", "The fixes Roy prepared that nobody has confirmed. If the record changed since, Confirm stops and shows the new preview.", "Waiting for a decision"),
     s("History", "Every fix: who confirmed it and what changed. Undo is there for 24 hours on the fixes that can be undone.", "History"),
     s("On, Suggest only, Off", "An admin decides whether Roy's fixes can run, only be suggested, or not be prepared at all.", "Roy fixes are", LOOK),

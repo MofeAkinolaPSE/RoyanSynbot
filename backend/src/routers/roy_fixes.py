@@ -6,6 +6,7 @@ Only an admin or someone given the Roy fixes right (roles.ROY_FIXER). The fixes 
   POST /admin/roy/fixes/{id}/confirm     run it, if the record is still as previewed
   POST /admin/roy/fixes/{id}/reject      not now
   POST /admin/roy/fixes/{id}/undo        within 24 hours, for a fix that can be undone
+  POST /admin/roy/fixes/checks/run       Roy checks the records now (stage 2: services/roy_checks.py)
   PUT  /admin/roy/fixes/mode             on | suggest | off (admin only)
 """
 from __future__ import annotations
@@ -63,6 +64,13 @@ def reject_fix(fix_id: int, payload: Decide | None = None, user=Depends(_fixer))
 @router.post("/{fix_id}/undo")
 def undo_fix(fix_id: int, payload: Undo, user=Depends(_fixer)):
     return svc.undo(fix_id, user, payload.reason)
+
+
+@router.post("/checks/run")
+def run_checks(user=Depends(_fixer)):
+    """Check now, instead of waiting for the next run (every 30 minutes)."""
+    from src.services import roy_checks
+    return roy_checks.run()
 
 
 @router.put("/mode")
