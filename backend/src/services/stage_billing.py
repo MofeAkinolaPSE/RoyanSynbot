@@ -139,6 +139,13 @@ def _order_process(conn, source: str, source_id: Any) -> str:
     return "walk_in_test" if r and r.get("visit_purpose") in ("lab", "scan") else "outpatient_visit"
 
 
+def _on_ward(encounter_type: Any, bed_id: Any = None) -> bool:
+    """In a bed, or opened as Inpatient or Emergency: on the running bill. An antenatal (Maternity) or Surgical visit with no
+    bed pays or is claimed as an outpatient's (client, 2 Jan 2027)."""
+    from src.services.care_setting import on_ward
+    return on_ward(encounter_type, bed_id)
+
+
 def _setting(conn, key: str) -> Optional[str]:
     r = q1(conn, "SELECT value FROM royan_billing_settings WHERE key=%s", (key,))
     return r["value"] if r else None
@@ -604,7 +611,7 @@ def pharmacy_checks_first(conn, encounter_id: Any) -> bool:
     if (_setting(conn, "pharmacy_checks_drugs_first") or "on").lower() == "off" or not _wf("pharmacy_check"):
         return False
     enc = q1(conn, "SELECT patient_id, encounter_type, bed_id FROM royan_encounters WHERE id=%s", (encounter_id,))
-    if not enc or enc["bed_id"] or (enc["encounter_type"] or "outpatient") != "outpatient":
+    if not enc or _on_ward(enc["encounter_type"], enc["bed_id"]):
         return False
     from src.services.coverage import visit_payer_id
     from src.services.monthly_billing import price_list
@@ -755,7 +762,7 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": "HMO / staff scheme - claimed, not paid at the till"}
         if ctx.get("pay_after_care_at"):
             return {"ok": True, "reason": PAY_AFTER_CARE}
-        if (ctx.get("encounter_type") or "outpatient") != "outpatient" or ctx.get("bed_id"):
+        if _on_ward(ctx.get("encounter_type"), ctx.get("bed_id")):
             return {"ok": True, "reason": "admitted - on the running bill"}
         if ctx.get("arrival_priority") == "emergency" or ctx.get("triage_level") == "immediate":
             return {"ok": True, "reason": "emergency - care first, payment after"}
@@ -803,7 +810,7 @@ def set_pay_after_care(encounter_id: int, on: bool, reason: Optional[str], user:
         if on:
             if (e["payer_type"] or "") in ("hmo", "staff"):
                 raise HTTPException(status_code=409, detail="HMO and staff visits are claimed, not paid at the till: nothing to change")
-            if (e["encounter_type"] or "outpatient") != "outpatient" or e["bed_id"]:
+            if _on_ward(e["encounter_type"], e["bed_id"]):
                 raise HTTPException(status_code=409, detail="An admitted patient already pays at the end, on the running bill")
             if (e["status"] or "") in ("discharged", "completed", "closed", "cancelled"):
                 raise HTTPException(status_code=409, detail="This visit has ended")
@@ -834,7 +841,7 @@ def pays_before_service(encounter_id: Any) -> bool:
         if e and on_account(conn, e["patient_id"]):
             return False
     return bool(e) and not e["external_source"] and not e["pay_after_care_at"] and (e["payer_type"] or "") not in ("hmo", "staff") and not e["bed_id"] \
-        and (e["encounter_type"] or "outpatient") == "outpatient" \
+        and not _on_ward(e["encounter_type"]) \
         and e["arrival_priority"] != "emergency" and e["triage_level"] != "immediate"
 
 
@@ -870,7 +877,7 @@ def visit_clearance(encounter_id: Any, desk_only: bool = False) -> Dict[str, Any
                 return {"ok": False, "bills": [nc["bill_number"]],
                         "reason": hold({"hmo_decision": "not_covered", "hmo_approval_status": nc["hmo_approval_status"]}, False)}
             return {"ok": True, "reason": "HMO / staff scheme - claimed, not paid at the till"}
-        if (enc.get("encounter_type") or "outpatient") != "outpatient" or enc.get("bed_id"):
+        if _on_ward(enc.get("encounter_type"), enc.get("bed_id")):
             return {"ok": True, "reason": "admitted - on the running bill"}
         if enc.get("arrival_priority") == "emergency" or enc.get("triage_level") == "immediate":
             return {"ok": True, "reason": "emergency - care first, payment after"}

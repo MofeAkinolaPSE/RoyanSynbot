@@ -83,3 +83,39 @@ def test_the_books_open_the_next_year_when_the_first_posting_of_it_comes(conn, m
         assert p["start_date"] <= nxt <= p["end_date"]
         with pytest.raises(Exception):
             periods.period_for(c, ent["id"], ent["last"] + dt.timedelta(days=800))      # further off: finance creates it
+
+
+def test_an_antenatal_visit_is_an_outpatients_its_drugs_ordinary_and_the_old_ones_are_put_back(conn, make):
+    """Antenatal visits opened as Maternity by the front desk's visit type acted as admitted: ward prescriptions (no claims
+    signature), orders held off the cashier (client, 2 Jan 2027)."""
+    from src.services import care_setting as CS
+    from src.services import stage_billing as SB
+    p = make.patient()
+    anc = make.visit(p, kind="maternity", status="pharmacy_dispensing")
+    rx = _rx(conn, anc, p)
+    assert q1(conn, "SELECT is_open FROM royan_prescriptions WHERE id = %s", (rx["id"],))["is_open"] is False
+    assert not CS.on_ward("maternity") and CS.on_ward("inpatient") and CS.on_ward("maternity", 5) and CS.on_ward("emergency")
+    rows = [dict(rx)]
+    PD._attach_hmo_state(rows)
+    assert rows[0]["inpatient"] is False and rows[0]["care"] is None
+    assert anc not in [v["encounter_id"] for v in CS.not_admitted(conn)]
+
+    # a visit opened so before the fix, its drug made a ward prescription: the repair puts it back once
+    q1(conn, "UPDATE royan_prescriptions SET is_open = true WHERE id = %s RETURNING id", (rx["id"],))
+    q1(conn, "DELETE FROM royan_billing_settings WHERE key = %s RETURNING key", (CS.REPAIR_KEY,))
+    called = []
+    orig, SB.bill_orders = SB.bill_orders, lambda eid, user: called.append(eid) or {}
+    try:
+        done = CS.repair()
+    finally:
+        SB.bill_orders = orig
+    assert anc in [d["encounter_id"] for d in done] and anc in called
+    assert q1(conn, "SELECT encounter_type FROM royan_encounters WHERE id = %s", (anc,))["encounter_type"] == "outpatient"
+    assert q1(conn, "SELECT is_open FROM royan_prescriptions WHERE id = %s", (rx["id"],))["is_open"] is False
+    assert CS.repair() == []          # once
+
+
+def test_an_inpatient_drug_is_still_a_ward_prescription(conn, make):
+    p = make.patient()
+    rx = _rx(conn, make.visit(p, kind="inpatient", status="admitted"), p)
+    assert q1(conn, "SELECT is_open FROM royan_prescriptions WHERE id = %s", (rx["id"],))["is_open"] is True

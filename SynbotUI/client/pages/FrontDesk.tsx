@@ -237,10 +237,10 @@ export default function FrontDesk() {
     setVisitKind(kind);
     setDeskServiceIds([]);
     const p = purposes.find((x) => x.code === code);
-    // The visit type sets the department and the likely care setting; both can still be changed (walkthrough, 8 Dec 2026).
-    const setting = code === "antenatal" ? "maternity" : code === "procedure" ? "surgical" : "outpatient";
-    setForm((f) => ({ ...f, ...(p?.default_department ? { department: p.default_department } : {}),
-                      encounter_type: f.encounter_type === "emergency" || f.encounter_type === "inpatient" ? f.encounter_type : setting }));
+    // The visit type sets the department only. It used to set the care setting too (Antenatal to Maternity, Procedure to
+    // Surgical), and antenatal patients then acted as admitted: ward prescriptions, no claims signature (client, 2 Jan 2027).
+    // A visit is Outpatient unless somebody chooses otherwise.
+    setForm((f) => ({ ...f, ...(p?.default_department ? { department: p.default_department } : {}) }));
   };
   const quoteQ = useQuery({
     queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind, purposeCode, deskServiceIds.join(","), payerType, staffSchemeId],

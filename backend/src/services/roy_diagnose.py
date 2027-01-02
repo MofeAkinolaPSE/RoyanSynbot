@@ -105,6 +105,10 @@ def _meaning(conn, v: Dict[str, Any]) -> List[str]:
                    "Its orders are held for a ward bill, not sent to the cashier. If the patient is staying, a nurse gives the bed from "
                    "Patients & Ward > Wards & Beds > **Admission requests**. If not, press **Make outpatient** (the amber button on the "
                    "pharmacy row, or under Admission requests > **Marked inpatient, no bed**) and give the reason.")
+    elif v["kind"] in ("maternity", "surgical"):
+        out.append(f"{label.upper()} VISIT WITH NO BED: an outpatient's visit (for example an antenatal clinic visit). It is billed "
+                   "and claimed like any outpatient visit and its drugs are ordinary prescriptions. If the pharmacy still shows it as a "
+                   "ward patient, the prescription was made a ward prescription: on the drug, press **Make it a one-off**.")
     elif v["kind"] != "outpatient":
         out.append(f"MARKED {label.upper()} BUT HAS NO BED AND NO ADMISSION REQUEST: the patient is not admitted. The visit was opened "
                    f"with the care setting {label} (front desk, the queue or the patient's record). Roy treats such a visit as admitted: "

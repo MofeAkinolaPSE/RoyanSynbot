@@ -1074,6 +1074,29 @@ async def _start_campaign_sender():
         pass
 
 @app.on_event("startup")
+async def _repair_care_setting():
+    """Client, 2 Jan 2027: antenatal visits were opened as Maternity by the visit type and acted as admitted. Put the open
+    ones back to outpatient and bill what was held, once (leader only)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _once():
+        await asyncio.sleep(45)
+        try:
+            from src.services.care_setting import repair
+            await asyncio.to_thread(repair)
+        except Exception:
+            logging.exception("care setting repair failed")
+
+    try:
+        asyncio.create_task(_once())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _repair_bill_claims():
     """Client, 28 Dec 2026: HMO claims raised on a bill before the fix named no HMO from the list and left the amount on
     the patient, so the HMO pages never showed them. Tie each to its HMO and move it to the HMO's side, once (leader only)."""

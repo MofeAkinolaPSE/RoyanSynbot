@@ -115,7 +115,7 @@ export function TheatreQueue({ onOpen }: { onOpen: (c: any, tab?: string) => voi
                             {c.status === "scheduled" && !c.arrived && <Badge variant="outline" className="text-[10px]">Not arrived</Badge>}
                             {c.overdue && <Badge variant="outline" className="gap-0.5 border-amber-400 text-[10px] text-amber-700"><AlertTriangle className="h-2.5 w-2.5" />Booked {c.scheduled_date}</Badge>}
                             {c.owed > 0 && <Badge variant="outline" className="border-amber-400 text-[10px] text-amber-700">₦{Number(c.owed).toLocaleString()} owed</Badge>}
-                            {c.encounter_type && c.encounter_type !== "outpatient" && <Badge variant="secondary" className="text-[10px]">Admitted</Badge>}
+                            {c.encounter_type === "inpatient" && <Badge variant="secondary" className="text-[10px]">Admitted</Badge>}
                             {wait && <Badge variant="outline" className="gap-0.5 text-[10px]"><Clock className="h-2.5 w-2.5" />{wait}</Badge>}
                           </div>
                           {step && (

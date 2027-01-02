@@ -331,6 +331,8 @@ def back_to_outpatient(encounter_id: int, payload: BackToOutpatient,
             raise HTTPException(status_code=409, detail="This visit is closed.")
         was = e["encounter_type"] or "outpatient"
         ex(conn, "UPDATE royan_encounters SET encounter_type = 'outpatient', updated_at = now() WHERE id = %s", (encounter_id,))
+        from src.services.care_setting import unopen_prescriptions
+        unopen_prescriptions(conn, encounter_id)       # ward prescriptions nothing was given of: ordinary ones, signed for at the pharmacy
         ex(conn, """UPDATE royan_admission_requests SET status = 'cancelled', decided_at = now(), decided_by = %s, decision_note = %s, updated_at = now()
                     WHERE encounter_id = %s AND status = 'pending'""", (user.get("sub"), f"Not admitted: {payload.reason.strip()}"[:500], encounter_id))
     billed = {}

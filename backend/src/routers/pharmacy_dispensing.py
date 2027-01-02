@@ -297,7 +297,7 @@ def _attach_hmo_state(rxs: list) -> None:
             kind = (s.get("encounter_type") or "outpatient")
             rx["inpatient"] = bool(s.get("in_bed"))
             rx["care"] = ("ward" if s.get("in_bed") else "waiting_bed" if s.get("waiting_bed") else "emergency" if s.get("emergency") or kind == "emergency"
-                          else "not_admitted" if kind != "outpatient" else None)
+                          else "not_admitted" if kind == "inpatient" else None)       # Maternity / Surgical with no bed: an outpatient's
             # a private patient's drug: "Submitted for payment" once its price is confirmed, "Paid" when the cashier has the money
             if rx["payer"] == "private" and not rx.get("is_open") and (rx.get("status") or "pending") == "pending" and s.get("bill_number"):
                 paid = s.get("bill_status") in ("paid", "waived") or s.get("released")
@@ -670,7 +670,8 @@ def _ward_nurse(user: dict, rx: dict) -> bool:
     from src.fin.db import q1 as _q1, tx as _tx
     with _tx() as conn:
         e = _q1(conn, "SELECT bed_id, encounter_type FROM royan_encounters WHERE id = %s", (rx["encounter_id"],)) or {}
-    return bool(e.get("bed_id")) or (e.get("encounter_type") or "outpatient") != "outpatient"
+    from src.services.care_setting import on_ward
+    return on_ward(e.get("encounter_type"), e.get("bed_id"))
 
 
 @router.post("/prescriptions/{prescription_id}/modify",
