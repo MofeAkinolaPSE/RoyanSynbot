@@ -9,11 +9,14 @@
  *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
  */
 import { Mrn } from "@/components/shared/Mrn";
-import { CompanyTag, brand } from "@/lib/identity";
+import { CompanyTag, brand, useIdentity } from "@/lib/identity";
+import { printDocument } from "@/lib/print-document";
+import { totalsRow } from "@/lib/csv-totals";
 import { RemoveFromRecordButton, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, ChevronDown, ChevronRight, Loader2, Pencil, Plus, Search, Stethoscope, UserPlus, X } from "lucide-react";
+import { Banknote, ChevronDown, ChevronRight, Loader2, Pencil, Plus, Printer, Search, Stethoscope, UserPlus, X } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,18 +36,32 @@ const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-G
 const iso = (d: Date) => d.toLocaleDateString("en-CA");      // the day here: in UTC the 1st began on the 30th
 const monthStart = () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth(), 1)); };
 
-const REBATE_LABEL: Record<string, string> = { due: "to pay now", paid: "paid to the doctor", "awaiting payment": "when the client pays", "not billed": "not billed yet" };
+const REBATE_LABEL: Record<string, string> = { due: "to pay now", paid: "paid to the doctor", "paid before Roy": "paid before Roy", "awaiting payment": "when the client pays", "not billed": "not billed yet" };
 
 /** The doctor's share on one scan or test, and where it stands. */
 function Rebate({ r }: { r: any }) {
   if (r.referral_source !== "doctor" || r.rebate_status === "none") return <>—</>;
-  const sure = r.rebate_status === "due" || r.rebate_status === "paid";
+  const sure = r.rebate_status === "due" || r.rebate_status === "paid" || r.rebate_status === "paid before Roy";
   return (
     <>
       <span className={cn("tabular-nums", sure ? "font-semibold" : "text-muted-foreground")}>{naira(sure ? r.rebate : r.expected)}</span>
-      <div className={cn("text-xs", r.rebate_status === "paid" ? "text-emerald-700 dark:text-emerald-300" : r.rebate_status === "due" ? "text-primary" : "text-amber-700 dark:text-amber-300")}>{REBATE_LABEL[r.rebate_status]}</div>
+      <div className={cn("text-xs", r.rebate_status.startsWith("paid") ? "text-emerald-700 dark:text-emerald-300" : r.rebate_status === "due" ? "text-primary" : "text-amber-700 dark:text-amber-300")}>{REBATE_LABEL[r.rebate_status]}</div>
     </>
   );
+}
+
+/** The days a report covers, and where its lines come from (client, 2 Jan 2027: "state the exact days it covers"). */
+export function coversText(c: any): string {
+  if (!c) return "";
+  const part = (p: any, who: string) => p ? `${who}: ${fmtDate(p.from)} to ${fmtDate(p.to)} (${p.count} ${p.count === 1 ? "line" : "lines"})` : "";
+  const parts = [part(c.old_system, "from the old system"), part(c.roy, "from Roy")].filter(Boolean);
+  return `Covers ${fmtDate(c.from)} to ${fmtDate(c.to)}${parts.length ? `: ${parts.join("; ")}` : ": nothing in these days"}.`
+    + (c.old_system && c.paid_before ? ` Rebates on the old system's work before ${fmtDate(c.paid_before)} were paid outside Roy; each scan is counted once.` : "");
+}
+
+function Covers({ c }: { c: any }) {
+  const text = coversText(c);
+  return text ? <p className="text-xs text-muted-foreground" data-testid="report-covers">{text}</p> : null;
 }
 
 function Figures({ items }: { items: [string, string, string?][] }) {
@@ -262,6 +279,7 @@ export function ReferredPatients() {
       </p>
       {data && <Figures items={[["Clients", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Charged", naira(t.amount), `${naira(t.paid)} paid`],
         ["Doctors' rebate earned", naira(t.rebate), t.rebate_paid ? `${naira(t.rebate_paid)} already paid out` : undefined], ["More when clients pay", naira(t.expected)]]} />}
+      {data && <Covers c={data.covers} />}
       <Card><CardContent className="p-0">
         {isLoading ? <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
           <Table>
@@ -390,6 +408,32 @@ export function ReferringDoctors() {
     onSuccess: () => { setRateEdit(null); toast({ title: "Rebate rate saved" }); void qc.invalidateQueries({ queryKey: ["scancare-dues"] }); void qc.invalidateQueries({ queryKey: ["scancare-referrals"] }); },
     onError: (e: any) => toast({ title: "Could not save the rate", description: e?.message, variant: "destructive" }),
   });
+  // the lab rebate on or off in one press (client, 2 Jan 2027): off = 0% on lab tests, on = the same as scans
+  const labOn = labRate == null || Number(labRate) > 0;
+  const setLab = useMutation({
+    mutationFn: (on: boolean) => api.hospital.radiology.setRebateRate(Number(rate), on ? null : 0),
+    onSuccess: (_r, on) => { toast({ title: on ? "Lab tests earn a rebate again" : "Lab tests no longer earn a rebate", description: "Rebates already paid do not change." });
+      void qc.invalidateQueries({ queryKey: ["scancare-dues"] }); void qc.invalidateQueries({ queryKey: ["scancare-referrals"] }); },
+    onError: (e: any) => toast({ title: "Could not change the lab rebate", description: e?.message, variant: "destructive" }),
+  });
+  const { letterheadOf, running } = useIdentity();
+  const DUE_COLS: [string, string][] = [["name", "Doctor"], ["facility", "Facility"], ["bank_name", "Bank"], ["account_name", "Account name"], ["account_number", "Account number"],
+    ["clients", "Clients"], ["services", "Scans and tests"], ["total_rebate", "Total rebate"], ["rebate_paid", "Paid to the doctor"], ["rebate_to_pay", "To pay now"],
+    ["expected", "When clients pay"], ["earlier", "Unpaid from before"]];
+  const printDues = () => {
+    const body = dueRows.map((d) => DUE_COLS.map(([k]) => (typeof d[k] === "number" && k !== "account_number" ? d[k] : d[k] ?? "")));
+    const total = totalsRow(DUE_COLS.map(([, l]) => l), body);
+    printDocument({
+      title: `Referring doctor dues, ${fmtDate(from)} to ${fmtDate(to)}`, kind: brand("Scancare"), letterhead: letterheadOf(running("imaging")), landscape: true,
+      subtitle: `${rate}% on scans, ${labRate ?? rate}% on lab tests${narrowed ? ` · ${dueRows.length} of ${allDues.length} doctors` : ""}`,
+      blocks: [
+        { kind: "kpis", items: [{ label: "Clients referred", value: String(t.clients ?? 0), sub: `${t.services ?? 0} scans and tests` }, { label: "Total rebate", value: naira(t.total_rebate) },
+          { label: "To pay now", value: naira(t.rebate_to_pay) }, { label: "When clients pay", value: naira(t.expected) }] },
+        { kind: "note", text: coversText(dues.data?.covers) },
+        { kind: "table", columns: DUE_COLS.map(([, l]) => l), rows: total ? [...body, total] : body, total: !!total },
+      ],
+    });
+  };
   const toggleActive = useMutation({
     mutationFn: (r: any) => api.hospital.radiology.updateReferrer(r.id, { is_active: !r.is_active }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["scancare-referrers"] }),
@@ -416,6 +460,7 @@ export function ReferringDoctors() {
       </Dialog>
       {dues.data && <Figures items={[["Clients referred", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Total rebate", naira(t.total_rebate), "their share of what clients are charged"],
         ["To pay now", naira(t.rebate_to_pay), "their clients have paid"], ["When clients pay", naira(t.expected), "bills still open"]]} />}
+      {dues.data && <Covers c={dues.data.covers} />}
       {/* Dues for the period */}
       <Card>
         <CardHeader className="pb-3">
@@ -427,8 +472,15 @@ export function ReferringDoctors() {
               </p>
             </div>
             <div className="flex items-end gap-2">
+              {canRate && dues.data && (
+                <label className="flex h-9 items-center gap-2 rounded-md border px-3 text-sm" data-tour-id="scancare-lab-rebate">
+                  <Switch checked={labOn} disabled={setLab.isPending} onCheckedChange={(on) => setLab.mutate(on)} aria-label="Lab tests earn a rebate" />
+                  Lab tests earn a rebate
+                </label>
+              )}
               {canRate && <Button variant="outline" className="h-9 gap-1.5" data-tour-id="scancare-rebate-rates" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}><Pencil className="h-4 w-4" /> Rebate: {rate}% scans, {labRate ?? rate}% lab</Button>}
               <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
+              <Button size="sm" variant="outline" disabled={!dueRows.length} onClick={printDues}><Printer className="mr-1.5 h-4 w-4" /> Print</Button>
               <CsvButton filename={`scancare-doctor-dues-${from}-to-${to}`} rows={dueRows} columns={[
                 { key: "name", label: "Doctor" }, { key: "facility", label: "Facility" }, { key: "bank_name", label: "Bank" },
                 { key: "account_name", label: "Account name" }, { key: "account_number", label: "Account number" }, { key: "clients", label: "Clients" }, { key: "services", label: "Scans and tests" },

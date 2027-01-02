@@ -55,6 +55,16 @@ def _lab_rate(conn) -> Optional[Decimal]:
         return None
 
 
+def _paid_before(conn) -> Optional[dt.date]:
+    """Rebates on the old system's work before this day were paid outside Roy (deploy/load_old_rebates.sh sets it)."""
+    from src.fin.db import q1
+    r = q1(conn, "SELECT value FROM royan_billing_settings WHERE key='scancare_rebates_paid_before'")
+    try:
+        return dt.date.fromisoformat(str(r["value"])[:10]) if r and r.get("value") else None
+    except Exception:
+        return None
+
+
 def _period(date_from: Optional[str], date_to: Optional[str]) -> tuple[dt.date, dt.date]:
     today = dt.date.today()
     f = dt.date.fromisoformat(date_from[:10]) if date_from else today.replace(day=1)
@@ -70,11 +80,12 @@ def _rows(conn, f: dt.date, t: dt.date, referrer_id: Optional[int] = None, sourc
     is not billed), what was paid on it, and the rebate.
       paid     = its share of the money received on its bill (waivers are not money)
       rebate   = the rate on what was paid, once the bill is settled
-      expected = the rate on what is still to be paid: earned when the client settles"""
+      expected = the rate on what is still to be paid: earned when the client settles
+    The old system's scans (loaded by deploy/load_old_rebates.sh) carry its price and what was paid there; their day is
+    the old system's own (stored as UTC). Those before scancare_rebates_paid_before were paid outside Roy, at its rate."""
     from src.fin.db import q
     from src.services.coverage import scancare_price_list
-    where = ["o.external_source IS NULL", "coalesce(o.status, '') <> 'cancelled'",
-             "(coalesce(o.ordered_at, {made}) AT TIME ZONE 'Africa/Lagos')::date BETWEEN %(f)s AND %(t)s"]
+    where = ["coalesce(o.status, '') <> 'cancelled'", "{day} BETWEEN %(f)s AND %(t)s"]
     if referrer_id:
         where.append("o.referrer_id = %(rid)s")
     if source:
@@ -82,22 +93,28 @@ def _rows(conn, f: dt.date, t: dt.date, referrer_id: Optional[int] = None, sourc
     if unpaid_only:
         where.append("o.rebate_payment_id IS NULL")
     cond = " AND ".join(where)
+    lagos = "(coalesce(o.ordered_at, {made}) AT TIME ZONE 'Africa/Lagos')::date"
+    scan_day = ("(CASE WHEN o.old_paid IS NOT NULL THEN coalesce(o.ordered_at, o.created_at) AT TIME ZONE 'UTC'"
+                " ELSE coalesce(o.ordered_at, o.created_at) AT TIME ZONE 'Africa/Lagos' END)::date")
     # a lab test is Scancare's when it was booked at Scancare's counter (it then carries who sent the client)
     rows = q(conn, f"""
         WITH o AS (
-            SELECT 'scan' AS kind, 'radiology_order' AS src, o.id::bigint AS id, o.patient_id, o.test_name, o.modality,
+            SELECT CASE WHEN o.old_is_lab THEN 'lab' ELSE 'scan' END AS kind, 'radiology_order' AS src, o.id::bigint AS id, o.patient_id, o.test_name, o.modality,
                    coalesce(o.ordered_at, o.created_at) AS ordered_at, o.referrer_id, o.rebate_payment_id, o.rebate_amount,
                    coalesce(o.referral_source, CASE WHEN o.encounter_id IS NOT NULL THEN 'royan' ELSE 'self' END) AS referral_source,
                    coalesce(nullif((SELECT max(p.price) FROM royan_payer_service_prices p WHERE p.hmo_id = %(list)s
                                       AND p.radiology_catalog_id::text = o.radiology_catalog_id), 0),
-                            (SELECT c.base_price FROM royan_radiology_catalog c WHERE c.id::text = o.radiology_catalog_id)) AS list_price
-              FROM royan_radiology_orders o WHERE {cond.format(made='o.created_at')}
+                            (SELECT c.base_price FROM royan_radiology_catalog c WHERE c.id::text = o.radiology_catalog_id)) AS list_price,
+                   o.old_amount, o.old_paid, o.old_rate, {scan_day} AS day
+              FROM royan_radiology_orders o WHERE (o.external_source IS NULL OR o.old_paid IS NOT NULL) AND {cond.format(day=scan_day)}
             UNION ALL
             SELECT 'lab', 'lab_order', o.id, o.patient_id, o.test_name, 'lab', o.ordered_at, o.referrer_id, o.rebate_payment_id, o.rebate_amount, o.referral_source,
                    coalesce(nullif((SELECT max(p.price) FROM royan_payer_service_prices p WHERE p.hmo_id = %(list)s
                                       AND p.lab_catalog_id = o.catalog_id), 0),
-                            (SELECT c.base_price FROM royan_lab_catalog c WHERE c.id = o.catalog_id))
-              FROM royan_lab_orders o WHERE o.referral_source IS NOT NULL AND {cond.format(made='o.ordered_at')}),
+                            (SELECT c.base_price FROM royan_lab_catalog c WHERE c.id = o.catalog_id)),
+                   NULL::numeric, NULL::numeric, NULL::numeric, {lagos.format(made='o.ordered_at')}
+              FROM royan_lab_orders o WHERE o.external_source IS NULL AND o.referral_source IS NOT NULL
+               AND {cond.format(day=lagos.format(made='o.ordered_at'))}),
         items AS (
             SELECT DISTINCT ON (bi.source, bi.source_id) bi.source AS src, bi.source_id, b.id AS bill_id, b.bill_number,
                    b.status AS bill_status, bi.gross_amount AS amount
@@ -112,12 +129,13 @@ def _rows(conn, f: dt.date, t: dt.date, referrer_id: Optional[int] = None, sourc
                    (SELECT coalesce(sum(p.amount), 0) FROM royan_payments p WHERE p.billing_id = b.id
                        AND coalesce(p.status, 'posted') <> 'void' AND p.payment_method <> 'waiver') AS received
               FROM royan_billing b WHERE b.id IN (SELECT bill_id FROM items))
-        SELECT o.kind, o.id AS order_id, o.patient_id, pt.mrn, trim(coalesce(pt.first_name, '') || ' ' || coalesce(pt.last_name, '')) AS patient_name,
+        SELECT o.kind, o.src, o.day, o.id AS order_id, o.old_paid IS NOT NULL AS old, o.old_rate, o.patient_id, pt.mrn, trim(coalesce(pt.first_name, '') || ' ' || coalesce(pt.last_name, '')) AS patient_name,
                pt.registered_entity, o.test_name, o.modality, o.ordered_at, o.referral_source,
                o.referrer_id, r.name AS referrer_name, r.facility AS referrer_facility, o.rebate_payment_id, o.rebate_amount, r.rebate_percent AS own_rate, rp.rate_percent AS paid_rate,
-               i.bill_id, i.bill_number, i.bill_status, coalesce(i.amount, o.list_price, 0) AS amount,
-               CASE WHEN bp.gross > 0 THEN round(i.amount * greatest(0, bp.gross - bp.discount) / bp.gross, 2) ELSE coalesce(i.amount, o.list_price, 0) END AS net,
-               CASE WHEN bp.gross > bp.discount THEN round(i.amount * (bp.gross - bp.discount) / bp.gross
+               i.bill_id, i.bill_number, CASE WHEN o.old_paid IS NOT NULL THEN 'paid' ELSE i.bill_status END AS bill_status,
+               coalesce(o.old_amount, i.amount, o.list_price, 0) AS amount,
+               CASE WHEN o.old_paid IS NOT NULL THEN o.old_amount WHEN bp.gross > 0 THEN round(i.amount * greatest(0, bp.gross - bp.discount) / bp.gross, 2) ELSE coalesce(i.amount, o.list_price, 0) END AS net,
+               CASE WHEN o.old_paid IS NOT NULL THEN o.old_paid WHEN bp.gross > bp.discount THEN round(i.amount * (bp.gross - bp.discount) / bp.gross
                                                            * least(1, bp.received / (bp.gross - bp.discount)), 2) ELSE 0 END AS paid
           FROM o
           JOIN royan_patients pt ON pt.id = o.patient_id
@@ -127,34 +145,46 @@ def _rows(conn, f: dt.date, t: dt.date, referrer_id: Optional[int] = None, sourc
           LEFT JOIN bp ON bp.bill_id = i.bill_id
          ORDER BY o.ordered_at DESC, o.id DESC""",
              {"f": f, "t": t, "rid": referrer_id, "src": source, "list": (scancare_price_list() or {}).get("id")})
-    general, lab_rate = _rate(conn), _lab_rate(conn)
+    general, lab_rate, before = _rate(conn), _lab_rate(conn), _paid_before(conn)
     share = lambda v, pct: float((Decimal(str(v or 0)) * Decimal(str(pct)) / 100).quantize(Decimal("0.01")))
     for r in rows:
         earns = r["referral_source"] == "doctor" and r["referrer_id"]
         settled = r["bill_status"] == "paid"
-        rate = lab_rate if r["kind"] == "lab" and lab_rate is not None else r["own_rate"] if r["own_rate"] is not None else general
+        r["paid_before_roy"] = bool(r["old"] and before and r["day"] < before and not r["rebate_payment_id"])
+        rate = (r["old_rate"] if r["paid_before_roy"] and r["old_rate"] is not None
+                else lab_rate if r["kind"] == "lab" and lab_rate is not None else r["own_rate"] if r["own_rate"] is not None else general)
         r["rate"] = float(rate) if earns else None
         r["rebate"] = 0.0 if not (earns and settled) else float(r["rebate_amount"]) if r["rebate_payment_id"] and r["rebate_amount"] is not None \
             else share(r["paid"], r["paid_rate"] if r["rebate_payment_id"] else rate)
         waiting = earns and not settled and not r["rebate_payment_id"] and r["bill_status"] != "written_off"
         r["expected"] = share(r["net"], rate) if waiting else 0.0
-        r["rebate_status"] = ("paid" if r["rebate_payment_id"] else "due" if r["rebate"] > 0
+        r["rebate_status"] = ("paid" if r["rebate_payment_id"] else "paid before Roy" if r["paid_before_roy"] and r["rebate"] > 0
+                              else "due" if r["rebate"] > 0
                               else "awaiting payment" if waiting and r["bill_id"] else "not billed" if waiting else "none")
-    return rows
+    return [r for r in rows if not r["paid_before_roy"]] if unpaid_only else rows
 
 
 def _totals(rows: List[Dict[str, Any]]) -> Dict[str, float]:
     """The same sums on both pages, so "Patients referred" and "Referring doctors" always agree."""
     add = lambda k, of=rows: round(sum(float(r[k] or 0) for r in of), 2)
+    out = lambda r: r["rebate_payment_id"] or r.get("paid_before_roy")           # paid in Roy, or outside it before Roy
     scans, labs = [r for r in rows if r["kind"] == "scan"], [r for r in rows if r["kind"] == "lab"]
     return {"amount": add("amount"), "paid": add("paid"), "scan_amount": add("amount", scans), "scan_paid": add("paid", scans),
             "lab_amount": add("amount", labs), "lab_paid": add("paid", labs),
             "rebate": add("rebate"), "expected": add("expected"), "total_rebate": round(add("rebate") + add("expected"), 2),
-            "rebate_paid": add("rebate", [r for r in rows if r["rebate_payment_id"]]),
-            "rebate_to_pay": add("rebate", [r for r in rows if not r["rebate_payment_id"]]),
-            "rebate_on": add("paid", [r for r in rows if r["rebate"] and not r["rebate_payment_id"]]),
+            "rebate_paid": add("rebate", [r for r in rows if out(r)]),
+            "rebate_paid_before_roy": add("rebate", [r for r in rows if r.get("paid_before_roy")]),
+            "rebate_to_pay": add("rebate", [r for r in rows if not out(r)]),
+            "rebate_on": add("paid", [r for r in rows if r["rebate"] and not out(r)]),
             "clients": len({r["patient_id"] for r in rows}), "services": len(rows),
-            "clients_settled": len({r["patient_id"] for r in rows if r["rebate"] and not r["rebate_payment_id"]})}
+            "clients_settled": len({r["patient_id"] for r in rows if r["rebate"] and not out(r)})}
+
+
+def _covers(conn, f: dt.date, t: dt.date, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What a report covers: the days asked for, and the first and last day found in each system."""
+    part = lambda of: {"from": min(r["day"] for r in of), "to": max(r["day"] for r in of), "count": len(of)} if of else None
+    return {"from": f, "to": t, "old_system": part([r for r in rows if r["old"]]), "roy": part([r for r in rows if not r["old"]]),
+            "paid_before": _paid_before(conn)}
 
 
 # ── Referring doctors ────────────────────────────────────────────────────────
@@ -310,9 +340,9 @@ def referrals(date_from: Optional[str] = None, date_to: Optional[str] = None, re
     f, t = _period(date_from, date_to)
     with tx() as conn:
         rows = _rows(conn, f, t, referrer_id, source)
-        rate, lab = float(_rate(conn)), _lab_rate(conn)
+        rate, lab, covers = float(_rate(conn)), _lab_rate(conn), _covers(conn, f, t, rows)
     by = {s: sum(1 for r in rows if r["referral_source"] == s) for s in ("self", "royan", "doctor")}
-    return {"rows": rows, "rate_percent": rate, "lab_rate_percent": None if lab is None else float(lab), "date_from": f, "date_to": t, "by_source": by, "totals": _totals(rows)}
+    return {"rows": rows, "rate_percent": rate, "lab_rate_percent": None if lab is None else float(lab), "date_from": f, "date_to": t, "covers": covers, "by_source": by, "totals": _totals(rows)}
 
 
 @router.get("/dues")
@@ -328,14 +358,14 @@ def dues(date_from: Optional[str] = None, date_to: Optional[str] = None, user=De
                    if r["referrer_id"] and r["rebate"] > 0]
         refs = {r["id"]: r for r in q(conn, "SELECT * FROM scancare_referrers WHERE id = ANY(%s)",
                                        (list({r["referrer_id"] for r in rows + earlier}),))}
-        rate, lab = float(_rate(conn)), _lab_rate(conn)
+        rate, lab, covers = float(_rate(conn)), _lab_rate(conn), _covers(conn, f, t, rows)
     doctors = []
     for rid in {r["referrer_id"] for r in rows + earlier}:
         mine, old = [r for r in rows if r["referrer_id"] == rid], [r for r in earlier if r["referrer_id"] == rid]
         doctors.append({**refs.get(rid, {}), "referrer_id": rid, **_totals(mine), "lines": mine,
                         "earlier": round(sum(r["rebate"] for r in old), 2), "earlier_from": min((r["ordered_at"] for r in old), default=None)})
     doctors.sort(key=lambda d: (-d["rebate_to_pay"], -d["expected"], str(d.get("name") or "")))
-    return {"doctors": doctors, "rate_percent": rate, "lab_rate_percent": None if lab is None else float(lab), "date_from": f, "date_to": t,
+    return {"doctors": doctors, "rate_percent": rate, "lab_rate_percent": None if lab is None else float(lab), "date_from": f, "date_to": t, "covers": covers,
             "totals": {**_totals(rows), "earlier": round(sum(d["earlier"] for d in doctors), 2)}}
 
 
@@ -389,9 +419,9 @@ def pay_dues(referrer_id: int, payload: PayIn, user=Depends(verify_jwt)):
                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
                  (referrer_id, f, t, rate, base, amount, len({r['patient_id'] for r in rows}), paid_on, payload.paid_from, payload.reference,
                   journal_number, user.get("email") or user.get("sub")))
-        for kind, table in (("scan", "royan_radiology_orders"), ("lab", "royan_lab_orders")):
+        for src, table in (("radiology_order", "royan_radiology_orders"), ("lab_order", "royan_lab_orders")):
             for r in rows:
-                if r["kind"] == kind:
+                if r["src"] == src:         # an old-system lab job is kept as a scan
                     ex(conn, f"UPDATE {table} SET rebate_payment_id = %s, rebate_amount = %s WHERE id = %s", (pay["id"], r["rebate"], r["order_id"]))
     audit_event("scancare_rebate_paid", {"referrer": ref["name"], "amount": amount, "clients": len({r["patient_id"] for r in rows}), "journal": journal_number},
                 actor_id=user.get("sub"), subject_type="scancare_referrer", subject_id=str(referrer_id))

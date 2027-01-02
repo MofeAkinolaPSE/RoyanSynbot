@@ -3,6 +3,7 @@
  * drill-down sheets that give every figure its lineage
  * (statement -> account -> ledger lines -> journal -> source document).
  */
+import { totalsRow } from "@/lib/csv-totals";
 import { ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -238,8 +239,20 @@ export function tablesNear(el: HTMLElement): string[][] {
   return out;
 }
 
-export function downloadRows(filename: string, rows: string[][]) {
+export function downloadRows(filename: string, table: string[][]) {
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  // each table (they are parted by an empty line) ends with its Total line, unless it shows its own
+  const rows: string[][] = [];
+  let part: string[][] = [];
+  const close = () => {
+    const total = part.length > 2 ? totalsRow(part[0], part.slice(1)) : null;
+    rows.push(...part, ...(total ? [total.map(String)] : []));
+    part = [];
+  };
+  for (const r of table) {
+    if (!r.length) { close(); rows.push(r); } else part.push(r);
+  }
+  close();
   // the byte-order mark makes Excel read ₦ and accents as UTF-8
   const url = URL.createObjectURL(new Blob(["﻿" + rows.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");

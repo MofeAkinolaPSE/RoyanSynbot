@@ -6,6 +6,7 @@
  * only formatted here, never re-calculated: the backend is the financial
  * authority (Backend & Frontend spec, Rule A).
  */
+import { totalsRow } from "./csv-totals";
 import { authClient } from "@/lib/auth-client";
 import { apiUrl } from "@/lib/api-base";
 import { ApiError } from "@/lib/api-client";
@@ -123,13 +124,19 @@ export const today = () => ymd(new Date());
 export const monthStart = (d = new Date()) => ymd(new Date(d.getFullYear(), d.getMonth(), 1));
 export const yearStart = (d = new Date()) => `${d.getFullYear()}-01-01`;
 
-export function downloadCsv(filename: string, rows: Dict[], columns?: { key: string; label: string }[]) {
+/** totals: the report's own Total line (by column key), false for a statement whose lines already hold its subtotals,
+ *  or left out: every column of amounts and counts is added up. */
+export function downloadCsv(filename: string, rows: Dict[], columns?: { key: string; label: string }[], totals?: Dict | false) {
   const cols = columns ?? Object.keys(rows[0] ?? {}).map((k) => ({ key: k, label: k }));
   const esc = (v: any) => {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const text = [cols.map((c) => esc(c.label)).join(","), ...rows.map((r) => cols.map((c) => esc(r[c.key])).join(","))].join("\r\n");
+  const cells = rows.map((r) => cols.map((c) => r[c.key]));
+  const total = totals === false ? null
+    : totals ? cols.map((c, i) => (totals[c.key] != null ? totals[c.key] : i === 0 ? "Total" : ""))
+    : totalsRow(cols.map((c) => c.label), cells);
+  const text = [cols.map((c) => esc(c.label)).join(","), ...[...cells, ...(total ? [total] : [])].map((r) => r.map(esc).join(","))].join("\r\n");
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
   const a = document.createElement("a");
   a.href = url;
