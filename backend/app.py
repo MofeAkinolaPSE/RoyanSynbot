@@ -1937,8 +1937,12 @@ def _build_chat_instruction(
     budget: "roy_guide.ResponseBudget | None" = None,
     has_guide_context: bool = False,
     unsupported_action: str | None = None,
+    has_patient_status: bool = False,
 ) -> str:
     intent = intent or _classify_query_intent(question)
+    # "X shows admitted, kindly fix it" is a question about one patient, answered as a colleague would, not as a report.
+    if has_patient_status and intent == "report":
+        intent = "conversational"
 
     if mode == "customer":
         return (
@@ -1977,6 +1981,8 @@ def _build_chat_instruction(
         # that included booking appointments, which no chat handler does, so Roy confirmed
         # actions that never happened.
         + roy_guide.ROY_CAPABILITIES
+        # The patient's record read just now comes before any guide page (client, 2 Jan 2027).
+        + (roy_guide.PATIENT_STATUS_INSTRUCTION if has_patient_status else "")
     )
 
     if intent == "guide":
@@ -5291,6 +5297,21 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
         if guide_context:
             context = f"{context}\n\n{guide_context}"
 
+    # ── The named patient's record, read now ───────────────────────────────
+    # "X shows admitted but is not": Roy answered from the admission pages and told the
+    # pharmacist to discharge a stay that never existed. It now reads the patient first.
+    patient_status = ""
+    if mode != "customer" and roles:
+        try:
+            from src.services.roy_diagnose import patient_status as _patient_status
+            patient_status = await asyncio.to_thread(_patient_status, question, roles)
+        except Exception:
+            logging.exception("Roy patient status lookup failed (non-fatal)")
+        if patient_status:
+            context = f"{context}\n\n{patient_status}"
+            if _intent == "report":          # one patient's case: a colleague's answer, not a document
+                _intent = "conversational"
+
     # ── Conversation history — inject last 6 turns so LLM remembers prior actions ──
     try:
         _hist_user_id = (auth_payload or {}).get("sub") or (auth_payload or {}).get("id")
@@ -5321,6 +5342,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                 mode=mode, question=question, staff_profile=_staff_profile, roles=roles,
                 activity_snapshot=_activity_snapshot, intent=_intent, budget=_budget,
                 has_guide_context=bool(guide_context), unsupported_action=unsupported_action,
+                has_patient_status=bool(patient_status),
             ),
             # Hard backstop for the stated word budget. Reports stay uncapped: they
             # become Word documents and a cut-off report is worse than a long one.

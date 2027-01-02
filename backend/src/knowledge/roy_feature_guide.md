@@ -456,6 +456,7 @@ Tabs: **Prescriptions** and **Returns**.
 - **Admitted patients**: a drug written on the ward, or entered from a paper prescription, joins the same stay. Each issue names the nurse collecting it and goes on the bill. When the full quantity is issued the drug shows as given; more can still be issued if the doctor continues it. The **On the ward** filter lists every drug of the patients in beds.
 - **The patient is going home and some drugs were only given in part**: press **Nothing more to give**. What was issued stays on the bill and nothing is added. A drug never given is given or marked **Not given**. "Given in part" does not stop the bill or the discharge; only money owed does.
 - **Direct sale or prescription** (top of Dispensing): for somebody who comes to the pharmacy itself. Press **Customer from outside** and type the name (phone if they give it), or search for a patient of the hospital. Pick the medicines and quantities; the dose is optional. A private customer pays at the cashier, an HMO or staff patient's bill goes to their payer, and a patient already on a visit gets it on that visit. Then dispense it from **To Dispense** as usual, so the stock and the books follow.
+- **Admitted**, **Waiting for a bed** and **Emergency** beside a patient: Admitted means the patient is in a bed. A visit opened as Inpatient with no bed shows **Waiting for a bed** (a nurse gives the bed) or, with no admission request, **Not admitted** with the amber button **Make outpatient**: give the reason and the visit becomes outpatient, its orders go to the cashier, and you dispense as usual.
 - **Paper prescription**: for a doctor who wrote on paper, for patients on admission only. Choose the patient from the list of those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
 - **Broken or wasted stock**: Pharmacy Inventory, open the drug, take the quantity out of its batch with the reason **Broken**.
 - Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
@@ -631,6 +632,18 @@ keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdu
 - Filters: **All**, **Due Soon**, **Overdue**, **On Schedule**, **Complete**, **No record**. New child: **New Baby**, then **Register Baby**. Off-schedule vaccines: **Add Other Vaccine**.
 - Guided walkthrough: **Show me how** > Running the immunization clinic.
 
+## Shows admitted but is not in a bed
+id: shows-admitted-not-in-bed
+menu: Patients & Ward > Wards & Beds
+route: /hospital/wards
+roles: admin, ops, nurse, doctor, pharmacist, management, matron, receptionist
+keywords: showing admitted, shows admitted, not admitted, says admitted, admitted at pharmacy, admitted but not in bed, not on the ward, no bed, wrong status, marked inpatient, opened as inpatient, inpatient by mistake, make outpatient, back to outpatient, change to outpatient, waiting for a bed
+
+Admitted means the patient is in a bed. A patient who shows as admitted but is not on the ward had the visit opened with the care setting Inpatient (or Maternity, Surgical) at the front desk, the queue or the patient's record, and no bed was given.
+- If a doctor asked for admission, it shows **Waiting for a bed**: the nurse gives the bed from **Admission requests** on Wards & Beds.
+- If nobody asked for a bed, the patient is not admitted. Press **Make outpatient** (the amber button on the pharmacy row, or under **Admission requests** > **Marked inpatient, no bed**) and give the reason. The visit becomes outpatient, its orders go to the cashier, and the pharmacy dispenses as usual. Nothing needs discharging, because there was no stay.
+- Whoever opens a visit as Inpatient or Emergency is warned in amber and told afterwards, and it is written to the audit log.
+
 ## Wards & Beds
 id: wards-beds
 menu: Patients & Ward > Wards & Beds
@@ -641,6 +654,7 @@ keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, availab
 Tabs: **Ward Overview** and **Bed Detail**.
 - Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
+- **Marked inpatient, no bed** (under **Admission requests**): visits opened as Inpatient, Maternity or Surgical that have no bed and no request. They are not admitted. **Ask for a bed** if the patient is staying; **Make outpatient** (with the reason) if the visit was opened that way by mistake. There is nothing to discharge.
 - Billing the stay: on the occupied bed, **Bill for this stay so far** lists the nights, the daily nursing fee, drugs issued, tests, scans and what the ward added, and **Not billed yet** shows what is on no bill so far. **Generate bill** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
 - A doctor who opens a bed sees only the doctor's buttons (blue); the nurses' buttons (pink), the bill and the bill reminders are not shown to them. A nurse sees only the nurses' buttons (pink), with **Specialist's visit** among them. An admin, or someone who is both doctor and nurse, sees both. Below the buttons are folders that open and shut: **Vitals** (charts of temperature, pulse, blood pressure and SpO2 for the stay; **Show the last 6 readings** for the numbers), **Doctors' notes** (one line each, **View more** to read the whole note), **Nursing notes** (read only for doctors), **Drugs** (**Drug administration record**), **Running bill** (not for doctors), **Discharge** and **Bed**.
 - On the bed, the doctor has **Ward round note** (write today's note, earlier notes are under it), **Prescribe**, **Order lab**, **Order scan**, **Results** and **Surgery** (search the operation, book it, and the theatre case opens). The activity page shows the whole stay: vitals, notes, drugs, tests and charges.

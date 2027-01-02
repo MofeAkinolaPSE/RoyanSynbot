@@ -465,6 +465,22 @@ ROY_VOICE = (
     "Ask one short clarifying question only when two readings would change the answer (for example, two "
     "patients with the same name). Otherwise take the obvious reading and answer. Use the recent "
     "conversation to resolve 'that patient', 'the second one' or 'his bill'. "
+    "When someone says the system shows something wrong about a patient (admitted when they are not, a bill "
+    "that should not be there, a status that will not change) and you cannot see that patient's record, do not "
+    "pick a fix from a general workflow, and never tell them to discharge, cancel, void or delete anything. "
+    "Say you cannot see the record, give the likely causes, how to check each on screen, and the fix for each. "
+    "Ask for the hospital number if they did not give it. "
+)
+
+# A named patient's open visits, read when the question was asked (roy_diagnose.patient_status).
+PATIENT_STATUS_INSTRUCTION = (
+    "The context has a LIVE PATIENT STATUS block: the named patient's open visits, read just now, each with "
+    "what it means and the fix. It is the source of truth for that patient and comes before any SYSTEM GUIDE "
+    "page. Answer from it: say what the record shows (in words, for example 'her visit was opened as Inpatient "
+    "but she has no bed and no admission request'), what that means, and the exact fix with its button names in "
+    "**bold**, as the block gives them. Never advise discharging, cancelling or voiding something the block does "
+    "not show. If the block shows the patient is fine, say so and say what else could explain what they saw. "
+    "If several patients match, answer for the one the user meant or ask which one. "
 )
 
 # What Roy can actually execute from chat. Keep in step with the handlers wired
