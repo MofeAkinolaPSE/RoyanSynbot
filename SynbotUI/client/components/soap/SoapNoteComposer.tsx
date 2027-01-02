@@ -68,6 +68,9 @@ export interface SoapNoteComposerProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Open the unfinished note as it was left, without asking: the person pressed Finish the note. */
   resume?: boolean;
+  /** A note written later for a visit on a day gone by, e.g. "28 Dec 2026": said at the top, and no orders are sent from it
+   * (they would be billed on that old visit). The server marks the note as a late entry (client, 2 Jan 2027). */
+  lateFor?: string | null;
   className?: string;
 }
 
@@ -86,6 +89,7 @@ export function SoapNoteComposer({
   onSigned,
   onDirtyChange,
   resume,
+  lateFor,
   className,
 }: SoapNoteComposerProps) {
   const { toast } = useToast();
@@ -202,7 +206,7 @@ export function SoapNoteComposer({
       const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
       const order = (Object.entries(ORDER_KEYS) as [OrderKind, string][]).find(([, k]) => e.code === `Key${k}`)?.[0];
       if (n >= 0) goTo(SECTION_ORDER[n]);
-      else if (order) { setExpanded("p"); setOrderKind(order); }
+      else if (order && !lateFor) { setExpanded("p"); setOrderKind(order); }
       else if (e.code === "KeyG") { setExpanded("a"); setDxOpen(true); }
       else if (e.code === "KeyT") setTplOpen(true);
       else if (e.code === "ArrowDown" || e.code === "ArrowUp") moveBox(e.code === "ArrowDown" ? 1 : -1);
@@ -389,6 +393,12 @@ export function SoapNoteComposer({
 
   return (
     <div ref={composerRef} className={cn("space-y-3", className)} onKeyDown={onKeys}>
+      {lateFor && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+          <span><b>A late entry for the visit of {lateFor}.</b> It is saved on that visit with today's date and time, and it says so under the note.</span>
+        </div>
+      )}
       {/* Recovered draft — offered, never silently restored. Quietly
           resurrecting text into a medico-legal document the clinician did not
           knowingly reopen is not acceptable. */}
@@ -727,6 +737,11 @@ export function SoapNoteComposer({
           />
         }
       >
+        {lateFor ? (
+          <p className="rounded-md border border-dashed px-2 py-1.5 text-xs text-muted-foreground">
+            Orders are not sent from a note on an earlier visit: they would be billed on that day. Send them from today's visit.
+          </p>
+        ) : (
         <div data-tour-id="soap-order-bar">
         <PlanOrderBar
           orders={draft.plan.orders}
@@ -740,6 +755,7 @@ export function SoapNoteComposer({
           onOpenKind={setOrderKind}
         />
         </div>
+        )}
         <VisitDrugs encounterId={encounterId} title="Medicines sent on this visit" onChanged={(rx, did, after) => {
           // the note lists what was sent: it follows the change
           const o = draft.plan.orders.find((x) => x.sent && x.kind === "medication" && x.payload?.name === rx.drug_name);

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { Segmented } from "@/components/shared/Segmented";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { Addenda, NoteActions } from "@/components/soap/NoteActions";
+import { AddVisitNote } from "@/components/soap/AddVisitNote";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { SettingTag } from "@/components/soap/CareSetting";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
@@ -145,6 +146,7 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                 {/* what was done that day besides the notes: vitals, drugs, tests with their results, scans, charges */}
                 <StayActivity encounterId={v.encounter_ids ?? [v.main_encounter_id]} patientMrn={mrn} live={false} withoutNotes />
                 <div className="flex flex-wrap gap-2">
+                  <AddVisitNote visit={v} patientId={patientId} />
                   {mrn && (
                     <Button size="sm" variant="outline" className="h-8 gap-1.5" title="Everything that happened on this visit, in order (opens in a new tab)"
                       onClick={() => window.open(`#/hospital/patients/${encodeURIComponent(mrn)}?story=${v.main_encounter_id}`, "_blank")}>

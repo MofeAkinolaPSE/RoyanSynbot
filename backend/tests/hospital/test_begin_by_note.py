@@ -6,15 +6,18 @@ from src.services import visit_doctor
 
 
 def _visit(conn, **kw):
-    pat = q1(conn, "SELECT id FROM royan_patients ORDER BY id LIMIT 1")
+    pat = {"id": q1(conn, "INSERT INTO royan_patients (mrn, first_name, last_name) VALUES ('T-BBN', 'Test', 'Patient') RETURNING id")["id"]}
     return q1(conn, """INSERT INTO royan_encounters (patient_id, status, clinic_specialty, encounter_type, payer_type, queue_number, bed_id)
                        VALUES (%s, %s, 'Urology', 'outpatient', 'hmo', 'OPD-T97', %s) RETURNING id""",
               (pat["id"], kw.get("status", "nurse_assessment"), kw.get("bed")))["id"]
 
 
 def _doctor(conn):
-    return q1(conn, """SELECT s.id::text AS sid, s.user_id::text AS uid FROM royan_staff s
-                       WHERE s.role = 'doctor' AND s.user_id IS NOT NULL AND COALESCE(s.is_active, true) LIMIT 1""")
+    """A doctor of its own: CI runs on an empty database (it used to take the hospital's first doctor)."""
+    u = q1(conn, "INSERT INTO royan_users (email, hashed_password, roles, is_active) VALUES ('bbn@test.local', 'x', ARRAY['doctor'], TRUE) RETURNING id::text AS id")
+    s = q1(conn, """INSERT INTO royan_staff (staff_number, full_name, department, designation, user_id)
+                    VALUES ('S-BBN', 'Dr Test', 'OPD', 'Doctor', %s::uuid) RETURNING id::text AS id""", (u["id"],))
+    return {"sid": s["id"], "uid": u["id"]}
 
 
 def test_the_doctors_note_begins_the_visit(conn, monkeypatch):
