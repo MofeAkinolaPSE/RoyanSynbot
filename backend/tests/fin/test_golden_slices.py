@@ -50,13 +50,17 @@ def _bal(conn, ctx, acct):
     return ledger_bal(conn, ctx.entity_id, acct["id"])
 
 
-def ledger_bal(conn, entity_id, account_id, on=dt.date(2026, 12, 31)):
+# read the books as of the later of the test's year end and today: a void or payment made today is dated today
+AS_OF = max(dt.date(2026, 12, 31), dt.date.today())
+
+
+def ledger_bal(conn, entity_id, account_id, on=AS_OF):
     r = q1(conn, "SELECT COALESCE(SUM(debit-credit),0) b FROM fin_v_general_ledger WHERE account_id=%s AND journal_date<=%s",
            (account_id, on))
     return Decimal(str(r["b"]))
 
 
-def _reconciled(conn, ctx, on=dt.date(2026, 12, 31)):
+def _reconciled(conn, ctx, on=AS_OF):
     bs = reports.balance_sheet(conn, ctx.entity_id, on)
     assert bs["balanced"], bs["difference"]
     res = {r["code"]: r for r in controls.run_checks(conn, ctx.entity_id, on)}

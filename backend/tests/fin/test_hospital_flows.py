@@ -17,6 +17,7 @@ from src.fin.db import ex, q, q1
 
 D = dt.date(2026, 8, 3)
 T = dt.datetime(2026, 8, 3, 10, 0, tzinfo=dt.timezone.utc)
+AS_OF = max(dt.date(2026, 12, 31), dt.date.today())     # a void or payment made today is dated today
 
 
 def _uid():
@@ -84,11 +85,11 @@ def _bal(H, code):
 
 def _open(H, customer_id):
     return sum((Decimal(str(i["open_amount"])) for i in reports.ar_open_items(H["conn"], H["ctx"].entity_id,
-                                                                              dt.date(2026, 12, 31), customer_id)), Decimal("0"))
+                                                                              AS_OF, customer_id)), Decimal("0"))
 
 
 def _reconciled(H):
-    on = dt.date(2026, 12, 31)
+    on = AS_OF
     bs = reports.balance_sheet(H["conn"], H["ctx"].entity_id, on)
     assert bs["balanced"], bs["difference"]
     res = {r["code"]: r for r in controls.run_checks(H["conn"], H["ctx"].entity_id, on)}

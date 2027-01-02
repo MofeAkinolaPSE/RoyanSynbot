@@ -1648,6 +1648,11 @@ export const api = {
         fetchRaw<any>('/queue/admission-requests?status=' + encodeURIComponent(status)),
       decideAdmission: (requestId: number | string, p: { accept: boolean; bed_id?: number; note?: string }) =>
         sendJson<any>('/queue/admission-requests/' + requestId + '/decision', 'POST', p),
+      /** Visits marked inpatient, emergency or day case with no bed (2 Jan 2027). */
+      notAdmitted: () => fetchRaw<{ visits: any[]; count: number }>('/queue/not-admitted'),
+      /** A visit marked inpatient with no bed goes back to outpatient (2 Jan 2027). */
+      backToOutpatient: (encounterId: number | string, reason: string) =>
+        sendJson<any>('/queue/encounters/' + encounterId + '/back-to-outpatient', 'POST', { reason }),
       listInpatients: () => fetchRaw<any>('/queue/inpatients'),
       /** The patient's diagnosis now, and the ones before it. */
       patientDiagnosis: (patientId: number | string) => fetchRaw<{ diagnoses: any[] }>('/queue/patients/' + patientId + '/diagnosis'),

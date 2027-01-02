@@ -1,3 +1,4 @@
+import { CareSettingWarning } from "@/components/nursing/NotAdmitted";
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { CompanyTag, brand } from "@/lib/identity";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
@@ -559,6 +560,7 @@ export default function FrontDesk() {
                         {ENCOUNTER_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
+                    <CareSettingWarning value={form.encounter_type} />
                   </div>
                 </div>
 

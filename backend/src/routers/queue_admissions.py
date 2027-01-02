@@ -12,7 +12,7 @@ from typing import Optional
 from src.cache import invalidate_cache_tags
 from src.constants import TABLE_ADMISSION_REQUESTS, TABLE_BEDS, TABLE_ENCOUNTERS, TABLE_INPATIENT_BILL_LINES, TABLE_PATIENTS, TABLE_ROOM_ASSIGNMENTS, TABLE_STAFF, TABLE_WARDS
 from src.db import audit_event, db
-from src.middleware import verify_jwt
+from src.middleware import require_role, verify_jwt
 from src.services.realtime import realtime_hub
 
 from src.routers.queue_clinical import _get_encounter, format_patient_age, logger, router  # noqa: F401
@@ -295,6 +295,56 @@ def list_admission_requests(status: str = Query("pending"), user=Depends(verify_
         rows.sort(key=lambda r: r["emergency_id"] is None)
 
     return {"requests": rows, "count": len(rows)}
+
+
+@router.get("/not-admitted")
+def list_not_admitted(user=Depends(verify_jwt)):
+    """Visits marked Inpatient, Emergency or Day case with no bed, no open emergency and no admission request waiting
+    (client, 2 Jan 2027): Wards & Beds lists them until each is given a bed or put back to outpatient."""
+    from src.fin.db import tx
+    from src.services.care_setting import not_admitted
+    with tx() as conn:
+        rows = not_admitted(conn)
+    return {"visits": rows, "count": len(rows)}
+
+
+class BackToOutpatient(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+@router.post("/encounters/{encounter_id}/back-to-outpatient")
+def back_to_outpatient(encounter_id: int, payload: BackToOutpatient,
+                       user=Depends(require_role("admin", "management", "matron", "nurse", "doctor", "pharmacist", "receptionist"))):
+    """A visit marked Inpatient (or Emergency, Day case) with no bed is an outpatient's (client, 2 Jan 2027: two outpatients
+    showed Admitted at the pharmacy, their drugs held off the cashier's bills as if on a ward bill). It goes back to
+    outpatient: a pending admission request is cancelled, and what was ordered and not billed goes to the cashier."""
+    from src.fin.db import ex, q1, tx
+    with tx() as conn:
+        e = q1(conn, "SELECT id, encounter_type, status, external_source FROM royan_encounters WHERE id = %s FOR UPDATE", (encounter_id,))
+        if not e:
+            raise HTTPException(status_code=404, detail="Visit not found")
+        if q1(conn, "SELECT 1 FROM royan_beds WHERE current_encounter_id = %s", (encounter_id,)):
+            raise HTTPException(status_code=409, detail="This patient is in a bed. To end the stay, discharge them from Wards & Beds.")
+        if q1(conn, "SELECT 1 FROM royan_emergencies WHERE encounter_id = %s AND closed_at IS NULL", (encounter_id,)):
+            raise HTTPException(status_code=409, detail="This is an open emergency. Close it on the Emergency board, choosing how it ended.")
+        if e["external_source"] or e["status"] in ("discharged", "cancelled"):
+            raise HTTPException(status_code=409, detail="This visit is closed.")
+        was = e["encounter_type"] or "outpatient"
+        ex(conn, "UPDATE royan_encounters SET encounter_type = 'outpatient', updated_at = now() WHERE id = %s", (encounter_id,))
+        ex(conn, """UPDATE royan_admission_requests SET status = 'cancelled', decided_at = now(), decided_by = %s, decision_note = %s, updated_at = now()
+                    WHERE encounter_id = %s AND status = 'pending'""", (user.get("sub"), f"Not admitted: {payload.reason.strip()}"[:500], encounter_id))
+    billed = {}
+    if was != "outpatient":
+        try:     # what was held as if on a ward bill now goes to the cashier, as for any outpatient
+            from src.services import stage_billing
+            billed = stage_billing.bill_orders(encounter_id, user) or {}
+        except Exception:
+            logger.exception("Billing the orders of visit %s after it went back to outpatient failed", encounter_id)
+    audit_event("visit_back_to_outpatient", {"was": was, "reason": payload.reason.strip()}, actor_id=user.get("sub"),
+                subject_type="encounter", subject_id=str(encounter_id))
+    invalidate_cache_tags("queue", "encounters", "hospital", "pharmacy")
+    realtime_hub.publish("encounter_updates", {"event": "encounter_updated", "encounter_id": encounter_id})
+    return {"ok": True, "was": was, "bills": [b.get("bill_number") for b in (billed.get("bills") or []) if isinstance(b, dict)]}
 
 
 @router.post("/admission-requests/{request_id}/decision")

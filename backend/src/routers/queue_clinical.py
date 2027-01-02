@@ -843,6 +843,14 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     )
     if not already_active and encounter.get("id"):
         _arrive_todays_appointment(patient_id, encounter, user.get("sub"))
+        if (payload.encounter_type or "outpatient") != "outpatient":
+            try:     # opened as admitted with no bed: written down and told (client, 2 Jan 2027)
+                from src.fin.db import tx as _tx
+                from src.services.care_setting import opened_not_outpatient
+                with _tx() as conn:
+                    opened_not_outpatient(conn, {**encounter, "encounter_type": payload.encounter_type, "patient_id": patient_id}, user)
+            except Exception:
+                logger.exception("Care-setting notice for encounter %s failed", encounter.get("id"))
     if payload.monthly_billing is not None and payload.payer_type == "private" and not already_active and encounter.get("id"):
         from src.fin.db import tx
         from src.services.monthly_billing import on_account, switch

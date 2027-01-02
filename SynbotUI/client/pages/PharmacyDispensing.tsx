@@ -2,7 +2,8 @@ import { hmoLabel } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -296,7 +297,36 @@ function PayerChip({ rx }: { rx: any }) {
       {rx.pays_privately && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">{hmoLabel(rx)}, paying privately</span>}
       {rx.payer === "staff" && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-semibold text-slate-700">Staff</span>}
       {rx.inpatient && <span className="rounded bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">Admitted</span>}
+      {rx.care === "waiting_bed" && <span className="rounded bg-sky-50 px-1.5 text-xs font-semibold text-sky-800 dark:bg-sky-900/30 dark:text-sky-200">Waiting for a bed</span>}
+      {rx.care === "emergency" && <span className="rounded bg-red-100 px-1.5 text-xs font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200">Emergency</span>}
+      {(rx.care === "not_admitted" || rx.care === "waiting_bed") && rx.encounter_id && <BackToOutpatient rx={rx} />}
     </span>
+  );
+}
+
+/** A visit marked Inpatient with no bed is an outpatient's (client, 2 Jan 2027): put it back, so its drugs are billed and given as usual. */
+function BackToOutpatient({ rx }: { rx: any }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const go = useMutation({
+    mutationFn: (reason: string) => api.hospital.queue.backToOutpatient(rx.encounter_id, reason),
+    onSuccess: (r: any) => {
+      toast({ title: `${rx.patient_name ?? "The patient"} is an outpatient again`, description: r?.bills?.length ? `Sent to the cashier: ${r.bills.join(", ")}.` : "Their drugs are billed and given as for any outpatient." });
+      qc.invalidateQueries({ queryKey: ["pharmacy-rx"] });
+      qc.invalidateQueries({ queryKey: ["pharmacy-stats"] });
+    },
+    onError: (e: any) => toast({ title: "Could not change the visit", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <button type="button" data-tour-id="pharmacy-not-admitted" disabled={go.isPending}
+      className="rounded border border-amber-500/60 bg-amber-50 px-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-200"
+      onClick={(e) => {
+        e.stopPropagation();
+        const reason = window.prompt(`${rx.patient_name ?? "This patient"} is not in a bed. Put the visit back to outpatient? Their drugs then go to the cashier as for any outpatient.\n\nWhy (for the record)?`, "Not admitted: the visit was opened as inpatient by mistake");
+        if (reason && reason.trim().length >= 3) go.mutate(reason.trim());
+      }}>
+      {rx.care === "not_admitted" ? "Marked inpatient, no bed: make outpatient" : "Not admitted? Make outpatient"}
+    </button>
   );
 }
 
