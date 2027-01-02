@@ -10,6 +10,7 @@ import { apiUrl } from "@/lib/api-base";
 import { authClient } from "@/lib/auth-client";
 import { useAuth } from "@/components/AuthProvider";
 import { isReportContent, ReportRenderer, ChatText } from "@/components/chat/ChatReport";
+import { FixCard, type RoyFix } from "@/components/roy/FixCard";
 
 interface ChatLink {
   label: string;
@@ -22,6 +23,7 @@ interface Message {
   content: string;
   timestamp: string;
   links?: ChatLink[];
+  fixes?: RoyFix[];     // Roy fixes (2 Jan 2027): ready to confirm, for an admin
 }
 
 const ROLE_GREETINGS = (roy: string): Record<string, string> => ({
@@ -141,6 +143,7 @@ const FloatingChat = () => {
         content: answer,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         links,
+        fixes: Array.isArray(data.fixes) ? data.fixes : [],
       };
       setMessages((prev) => [...prev, botMsg]);
     } catch (e: any) {
@@ -271,6 +274,7 @@ const FloatingChat = () => {
                               ))}
                             </div>
                           )}
+                          {msg.type === "bot" && msg.fixes?.map((f) => <FixCard key={f.id} fix={f} />)}
                           <p className={`text-xs mt-1 ${msg.type === "user" ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
                             {msg.timestamp}
                           </p>

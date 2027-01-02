@@ -125,6 +125,7 @@ from dotenv import load_dotenv
 load_dotenv(override=True)
 
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Depends, BackgroundTasks
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse, Response
@@ -635,6 +636,7 @@ from src.routers.pacs import router as pacs_router
 from src.routers.record_cleanup import router as record_cleanup_router
 from src.routers.backups import router as backups_router
 from src.routers.hospital_settings import router as hospital_settings_router
+from src.routers.roy_fixes import router as roy_fixes_router
 from src.routers.result_reviews import router as result_reviews_router
 from src.routers.theatre import router as theatre_router
 from src.routers.mch_obgyn import router as mch_router
@@ -681,6 +683,7 @@ app.include_router(nursing_router)
 app.include_router(pacs_router)        # before radiology: /radiology/images, /radiology/viewer, /radiology/image-server
 app.include_router(backups_router)   # /admin/backups: nightly database dump + PACS image copy (Settings > Backups)
 app.include_router(hospital_settings_router)   # /admin/settings: the hospital's own rules (Settings > Hospital rules)
+app.include_router(roy_fixes_router)           # /admin/roy/fixes: Roy proposes a fix, an admin confirms it (2 Jan 2027)
 app.include_router(result_reviews_router)   # /clinical/results/seen: a result leaves my "Results back" once I have seen it
 app.include_router(record_cleanup_router)   # /clinical/records: admin removes test entries from a record
 app.include_router(scancare_referrals_router)
@@ -1961,6 +1964,7 @@ def _build_chat_instruction(
     has_guide_context: bool = False,
     unsupported_action: str | None = None,
     has_patient_status: bool = False,
+    fix_cards: str | None = None,
 ) -> str:
     intent = intent or _classify_query_intent(question)
     # "X shows admitted, kindly fix it" is a question about one patient, answered as a colleague would, not as a report.
@@ -2006,6 +2010,7 @@ def _build_chat_instruction(
         + roy_guide.ROY_CAPABILITIES
         # The patient's record read just now comes before any guide page (client, 2 Jan 2027).
         + (roy_guide.PATIENT_STATUS_INSTRUCTION if has_patient_status else "")
+        + (roy_guide.FIX_CARD_INSTRUCTION if fix_cards else "")
     )
 
     if intent == "guide":
@@ -2058,7 +2063,7 @@ def _build_chat_instruction(
     )
 
 
-def _enforce_mode_tone(answer: str, mode: str, question: str = "") -> str:
+def _enforce_mode_tone(answer: str, mode: str, question: str = "", intent: str | None = None) -> str:
     text = (answer or "").strip()
     if not text or mode != "executive":
         return text
@@ -2098,7 +2103,8 @@ def _enforce_mode_tone(answer: str, mode: str, question: str = "") -> str:
 
     # Only append the prudent-action footer for explicit report/analytical responses.
     # Conversational replies must stay short.
-    intent = _classify_query_intent(question)
+    # the chat's own decision when it has one: a question about one patient, or a fix card, is answered briefly (2 Jan 2027)
+    intent = intent or _classify_query_intent(question)
     if intent == "report":
         action_markers = [
             "recommend",
@@ -2581,6 +2587,7 @@ def _normalize_chat_contract(
     trace_id: str,
     tool_outputs: list[dict[str, Any]],
     tool_errors: list[str],
+    fixes: list[dict[str, Any]] | None = None,
 ) -> "ChatResponse":
     normalized_sources = [
         ChatSource(
@@ -2603,6 +2610,7 @@ def _normalize_chat_contract(
             errors=normalized_errors,
         ),
         links=_build_chat_links(tool_outputs),
+        fixes=jsonable_encoder(fixes or []),
     )
 
 
@@ -4678,6 +4686,8 @@ class ChatResponse(BaseModel):
     sources: list[ChatSource] = Field(default_factory=list)
     orchestration: ChatOrchestrationMeta
     links: list[ChatLink] = Field(default_factory=list)
+    # Roy fixes (2 Jan 2027): proposals with their preview, for someone who may fix to confirm under the answer
+    fixes: list[dict] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):
@@ -5335,6 +5345,27 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
             if _intent == "report":          # one patient's case: a colleague's answer, not a document
                 _intent = "conversational"
 
+    # ── Roy fixes: for an admin, the fixes the records show are needed, ready to confirm ──
+    fix_cards: list[dict[str, Any]] = []
+    fix_note = ""
+    if mode != "customer" and roles and auth_payload:
+        try:
+            from src.services import roy_fixes as _roy_fixes
+            if _roy_fixes.can_fix(auth_payload):
+                _prev_q = ""
+                _uid = auth_payload.get("sub") or auth_payload.get("id")
+                if _uid:
+                    _last = await asyncio.to_thread(get_chat_history, user_id=_uid, limit=1)
+                    _prev_q = ((_last or [{}])[0] or {}).get("question") or ""
+                fix_cards = await asyncio.to_thread(_roy_fixes.suggest_from_question, question, auth_payload, _prev_q)
+                if fix_cards:
+                    fix_note = _roy_fixes.chat_note(fix_cards, can_run=True)
+                    context = f"{context}\n\n{fix_note}"
+                    if _intent == "report":
+                        _intent = "conversational"
+        except Exception:
+            logging.exception("Roy fixes for the chat failed (non-fatal)")
+
     # ── Conversation history — inject last 6 turns so LLM remembers prior actions ──
     try:
         _hist_user_id = (auth_payload or {}).get("sub") or (auth_payload or {}).get("id")
@@ -5365,7 +5396,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                 mode=mode, question=question, staff_profile=_staff_profile, roles=roles,
                 activity_snapshot=_activity_snapshot, intent=_intent, budget=_budget,
                 has_guide_context=bool(guide_context), unsupported_action=unsupported_action,
-                has_patient_status=bool(patient_status),
+                has_patient_status=bool(patient_status), fix_cards=fix_note,
             ),
             # Hard backstop for the stated word budget. Reports stay uncapped: they
             # become Word documents and a cut-off report is worse than a long one.
@@ -5376,7 +5407,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
             "I could not put an answer together just now. "
             "Please ask a specific question about the hospital's work and I will answer from the data I have."
         )
-    answer = _enforce_mode_tone(answer=answer, mode=mode, question=question)
+    answer = _enforce_mode_tone(answer=answer, mode=mode, question=question, intent=_intent)
     # answer = append_disclaimer(answer)  # Removed per user request: disclaimer at bottom of chat, not per response
     sources = []
     user_id = None
@@ -5407,6 +5438,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
         trace_id=trace_id,
         tool_outputs=tool_outputs,
         tool_errors=tool_errors,
+        fixes=fix_cards,
     ).model_dump()
 
 

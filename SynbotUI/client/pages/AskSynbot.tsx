@@ -1,3 +1,4 @@
+import { FixCard, type RoyFix } from "@/components/roy/FixCard";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Send, Plus, Trash2, AlertCircle, ExternalLink, Stethoscope, BarChart3, User, X, ArrowUpRight } from "lucide-react";
@@ -138,6 +139,7 @@ const AskSynbot = () => {
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         sources,
         links,
+        fixes: Array.isArray(data.fixes) ? data.fixes : [],     // Roy fixes (2 Jan 2027)
       };
       setMessages((prev) => [...prev, botMsg]);
 
@@ -379,6 +381,8 @@ const AskSynbot = () => {
                       ))}
                     </div>
                   )}
+
+                  {msg.type === "bot" && msg.fixes?.map((f: RoyFix) => <FixCard key={f.id} fix={f} />)}
 
                   {msg.type === "bot" && msg.sources && msg.sources.length > 0 && (
                     <div className="mt-3 space-y-1">

@@ -472,6 +472,14 @@ ROY_VOICE = (
     "Ask for the hospital number if they did not give it. "
 )
 
+# Roy fixes (2 Jan 2027): the fix cards under the answer, for someone who may fix.
+FIX_CARD_INSTRUCTION = (
+    "The context has FIX CARDS: fixes Roy has prepared from the records, each shown under your answer with exactly what "
+    "will change and a Confirm button. Explain the problem first, then say in one sentence that the fix is ready on the "
+    "card below: check what will change and press **Confirm**. Never say or imply the fix is done, and never ask the user "
+    "to type yes: only the card runs it. Do not describe fixes that are not on a card as something you can do. "
+)
+
 # A named patient's open visits, read when the question was asked (roy_diagnose.patient_status).
 PATIENT_STATUS_INSTRUCTION = (
     "The context has a LIVE PATIENT STATUS block: the named patient's open visits, read just now, each with "

@@ -51,13 +51,13 @@ def find_patients(conn, question: str, limit: int = 3) -> List[Dict[str, Any]]:
     open in this system (Hope's history is not searched)."""
     mrns = [m.upper() for m in _MRN.findall(question)]
     if mrns:
-        return q(conn, """SELECT id, mrn, concat_ws(' ', first_name, middle_name, last_name) AS name FROM royan_patients
+        return q(conn, """SELECT id, mrn, concat_ws(' ', first_name, middle_name, last_name) AS name, gender FROM royan_patients
                           WHERE upper(mrn) = ANY(%s) LIMIT %s""", (mrns, limit))
     words = _names(question)
     if len(words) < 2:
         return []
     return q(conn, """
-        SELECT p.id, p.mrn, concat_ws(' ', p.first_name, p.middle_name, p.last_name) AS name
+        SELECT p.id, p.mrn, concat_ws(' ', p.first_name, p.middle_name, p.last_name) AS name, p.gender
         FROM royan_patients p
         WHERE (SELECT count(*) FROM unnest(%(w)s::text[]) t
                WHERE t IN (lower(p.first_name), lower(COALESCE(p.middle_name, '')), lower(p.last_name))) >= 2
@@ -137,7 +137,8 @@ def patient_status(question: str, roles: Iterable[str]) -> str:
         lines = ["LIVE PATIENT STATUS (read from the records just now; answer from this):"]
         for p in people:
             visits = _visits(conn, int(p["id"]))
-            lines.append(f"- {p['name']} ({p['mrn']}):")
+            sex = {"f": "female", "female": "female", "m": "male", "male": "male"}.get(str(p.get("gender") or "").strip().lower())
+            lines.append(f"- {p['name']} ({p['mrn']}{', ' + sex if sex else ''}):")
             if not visits:
                 last = q1(conn, """SELECT discharge_at FROM royan_encounters WHERE patient_id = %s AND external_source IS NULL
                                    ORDER BY id DESC LIMIT 1""", (p["id"],))

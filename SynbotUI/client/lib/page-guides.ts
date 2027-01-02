@@ -525,6 +525,12 @@ const GUIDES: Record<string, PageGuide> = {
   "/admin/registrations": { title: "Staff Registrations", summary: "Approve new staff, and see who has a login.", steps: [
     s("Waiting for you", "People who signed up. Approve gives them a login; Reject refuses it. Below them is everyone who has a login.", "Staff Registrations"),
   ] },
+  "/admin/roy-fixes": { title: "Roy fixes", summary: "Fixes Roy prepared from the records: confirm them, or undo one.", steps: [
+    s("Ask Roy", "In the chat, ask about the patient or the problem. When Roy knows how to correct it, a card under his answer shows exactly what will change, with Confirm and Not now. Nothing changes until Confirm.", "Roy fixes"),
+    s("Waiting for a decision", "The fixes Roy prepared that nobody has confirmed. If the record changed since, Confirm stops and shows the new preview.", "Waiting for a decision"),
+    s("History", "Every fix: who confirmed it and what changed. Undo is there for 24 hours on the fixes that can be undone.", "History"),
+    s("On, Suggest only, Off", "An admin decides whether Roy's fixes can run, only be suggested, or not be prepared at all.", "Roy fixes are", LOOK),
+  ] },
   "/admin/audit-log": { title: "Audit Log", summary: "Who did what, and when.", steps: [
     s("Audit Log", "Every action in Roy, latest first. Nothing here can be changed or deleted.", "Audit Log"),
   ] },

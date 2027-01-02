@@ -3532,6 +3532,15 @@ export const api = {
     stats: () => fetchRaw<any>('/hr/stats'),
   },
   admin: {
+    /** Roy fixes (2 Jan 2027): Roy prepares a fix with its preview; an admin or the Roy fixes right confirms it. */
+    royFixes: {
+      list: () => fetchRaw<{ mode: "on" | "suggest" | "off"; can_set_mode: boolean; waiting: any[]; history: any[]; catalogue: any[] }>('/admin/roy/fixes'),
+      propose: (fix_key: string, params: Record<string, any>, reason?: string) => sendJson<any>('/admin/roy/fixes', 'POST', { fix_key, params, reason }),
+      confirm: (id: number | string) => sendJson<any>('/admin/roy/fixes/' + id + '/confirm', 'POST', {}),
+      reject: (id: number | string) => sendJson<any>('/admin/roy/fixes/' + id + '/reject', 'POST', {}),
+      undo: (id: number | string, reason: string) => sendJson<any>('/admin/roy/fixes/' + id + '/undo', 'POST', { reason }),
+      setMode: (mode: string) => sendJson<any>('/admin/roy/fixes/mode', 'PUT', { mode }),
+    },
     feeSchedule: {
       list: (category?: string, activeOnly = true) => {
         const qs = new URLSearchParams();
