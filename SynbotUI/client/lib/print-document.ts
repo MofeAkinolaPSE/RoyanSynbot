@@ -5,6 +5,7 @@
  * key figures as boxes, charts, and tables with the header row in the hospital's colour, numbers right-aligned and a
  * bold total row. The same blocks give a CSV, so one section (Attendance alone) can go to a spreadsheet.
  */
+import { totalsRow } from "./csv-totals";
 import type { Company } from "@/lib/identity";
 
 export type PrintBlock =
@@ -129,6 +130,8 @@ export function downloadCsv(fileName: string, title: string, tables: { title?: s
     if (t.title && tables.length > 1) lines.push(q(t.title));
     lines.push(t.columns.map(q).join(","));
     for (const r of t.rows) lines.push(t.columns.map((_, j) => q(r[j])).join(","));
+    const total = totalsRow(t.columns, t.rows);
+    if (total) lines.push(total.map(q).join(","));
   });
   const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");

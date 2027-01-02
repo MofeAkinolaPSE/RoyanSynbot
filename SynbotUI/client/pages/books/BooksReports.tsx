@@ -363,7 +363,9 @@ function ReportView({ entry, params, set }: { entry: { key: string; name: string
     <Section title={data?.title ?? entry.name}
              actions={<>
                <Button size="sm" variant="outline" disabled={!rows.length}
-                       onClick={() => downloadCsv(`${entry.key}-${q.as_of ?? to}.csv`, rows, cols.map((c) => ({ key: c.key, label: c.label })))}>
+                       onClick={() => downloadCsv(`${entry.key}-${q.as_of ?? to}.csv`, rows, cols.map((c) => ({ key: c.key, label: c.label })),
+                         Object.keys(data?.totals ?? {}).length ? data.totals
+                           : rows.some((r: Dict) => r.name === "NET INCOME" || r.line?.startsWith?.("TOTAL") || ["BEGIN", "END", "TOTAL"].includes(r.kind)) ? false : undefined)}>
                  <FileSpreadsheet className="mr-1.5 h-4 w-4" />Download (Excel CSV)</Button>
                <Button size="sm" variant="outline" onClick={() => window.print()}><Printer className="mr-1.5 h-4 w-4" />Print / PDF</Button>
              </>}>
