@@ -245,6 +245,21 @@ def sync_results(ctx: Dict[str, Any]) -> int:
     return done
 
 
+def sync_all_results() -> int:
+    """sync_results for every active follow-up facility, in the background (client, 2 Jan 2027): a Royan result verified
+    while nobody had the follow-up pages open left its follow-up waiting, so the doctor was never told it was ready."""
+    import logging
+    with tx() as conn:
+        facilities = q(conn, "SELECT organisation_id, id AS facility_id FROM clinical_facilities WHERE status = 'active'")
+    done = 0
+    for f in facilities:
+        try:
+            done += sync_results({"organisation_id": f["organisation_id"], "facility_id": f["facility_id"], "user_id": None})
+        except Exception:
+            logging.exception("urology: syncing Royan results failed for facility %s", f["facility_id"])
+    return done
+
+
 # ─── The doctor is emailed when a follow-up is ready for review (the minutes: "email notifications for now") ──────
 def email_doctors() -> Dict[str, int]:
     """Email each follow-up's owner once when every required result is final, or a final result was amended. No
