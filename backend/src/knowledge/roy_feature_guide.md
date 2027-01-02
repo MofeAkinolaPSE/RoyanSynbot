@@ -330,7 +330,7 @@ id: note-addendum
 menu: Patient chart > Notes, or the consultation workspace
 route: /hospital/patients/:mrn
 roles: doctor, nurse, physiotherapist, admin, management
-keywords: unfinished note, incomplete note, finish note, complete note, unsigned note, notes to finish, finish later, sign later, add addendum, addendum to another doctor's note, hope note, modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum
+keywords: unfinished note, incomplete note, finish note, complete note, unsigned note, notes to finish, finish later, sign later, add addendum, addendum to another doctor's note, hope note, modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum, late entry, late note, note for an earlier visit, forgot to write the note, note for yesterday, add note to past visit
 
 The person who wrote a note can change it after signing:
 1. Open the note (your last note is at the top of the consultation's **Notes**; every note is in the chart under **Notes**) and press **Modify this note**.
@@ -340,6 +340,8 @@ The person who wrote a note can change it after signing:
 - **Who can modify a note:** the person who wrote it, and any doctor, on any note, also one marked **From Hope**; a nurse on any nurses' note. Whoever modifies it becomes its signer, and what it said before is kept with the name and time. No note can be deleted, by administrators either.
 
 **To add to a note (Add addendum).** Any doctor, nurse or physiotherapist can, on any note: their own, another person's, an earlier visit's, or one from Hope. Press **Add addendum** beside the note (in the consultation, **Past visits**, the patient's **Notes** tab or the bed panel), write it, then **Save and sign**. It goes under the note with your name and the time; the note's own words do not change.
+
+**A visit with no note written that day (a late entry).** A doctor, nurse or physiotherapist opens the patient's earlier visit (**Past visits** in the consultation, or the **Visits** tab of the patient's record) and presses **Add a note to this visit** (**Add note** in the Visits list). The note is written and signed as usual and goes on that visit, with a line under it: Late entry, written on (today) for the visit of (that day). No orders are sent from it, since they would be billed on that old visit: send them from today's visit. The old visit is not put back on any queue.
 
 **To finish a note that is not signed yet (Notes to finish).**
 1. A note is saved as you write it. Press **Finish later**, or close the panel: nothing is lost.

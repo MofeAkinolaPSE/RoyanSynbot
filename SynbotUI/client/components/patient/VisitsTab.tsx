@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { printNotes } from "@/lib/note-text";
 import { encounterStatusColor } from "@/lib/encounter-status";
 import { usePastVisits } from "@/components/opd/PastVisits";
+import { AddVisitNote } from "@/components/soap/AddVisitNote";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 
 const WHAT: [string, string, string][] = [
@@ -61,6 +62,7 @@ export function VisitsTab({ patientId, mrn, onOpenStory }: {
               </TableCell>
               <TableCell className="w-[1%] text-right" onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-end gap-1">
+                  <AddVisitNote visit={v} patientId={patientId} compact />
                   <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => onOpenStory(Number(v.main_encounter_id))}>
                     <BookOpen className="h-3.5 w-3.5" /> Story
                   </Button>
