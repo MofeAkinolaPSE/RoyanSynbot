@@ -64,5 +64,5 @@ def _attach(conn, rows: List[Dict[str, Any]], patient_key: str, encounter_key: s
         r["pays_privately"] = payer == "private" and bool(name) and not staff
         r["monthly_billing"] = payer == "private" and r.get(patient_key) in tab
         r["membership_id"] = (v.get("membership_id") or (p.get("membership_id") if insured else None)) if payer != "private" else None
-        r["care"] = "ipd" if v.get("bed_id") or v.get("encounter_type") not in (None, "outpatient") else "opd"
+        r["care"] = "ipd" if v.get("bed_id") or v.get("encounter_type") in ("inpatient", "emergency") else "opd"   # care_setting.WARD_KINDS
         r["place"] = (f"{v['ward']}, bed {v['bed_number']}" if v.get("ward") else "A&E" if v.get("department") == "A&E" else None) if r["care"] == "ipd" else None

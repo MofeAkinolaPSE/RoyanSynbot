@@ -66,7 +66,7 @@ export function CareSettingWarning({ value }: { value?: string }) {
         ? "Inpatient: the patient waits for a bed, and their orders go on a ward bill, not to the cashier. Only for a patient who is being admitted; anyone else is Outpatient."
         : value === "emergency"
           ? "Emergency: care first, payment after, and orders are held off the cashier. For a real emergency use the Emergency button; anyone else is Outpatient."
-          : "Treated as admitted, so orders go on a ward bill, not to the cashier, until a nurse gives a bed. Only for a patient who is being admitted; anyone else is Outpatient."}
+          : "Names the kind of visit only: with no bed it is billed and claimed as an outpatient visit. An antenatal clinic visit is Outpatient."}
     </p>
   );
 }
