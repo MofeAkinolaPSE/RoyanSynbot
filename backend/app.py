@@ -1077,6 +1077,31 @@ async def _start_campaign_sender():
         pass
 
 @app.on_event("startup")
+async def _start_roy_checks():
+    """Client, 2 Jan 2027: Roy checks the records every 30 minutes, prepares the fixes he has for what he finds, tells the
+    admins, and sends a morning summary from 07:30 (services/roy_checks.py). Leader only."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import roy_checks as _rc
+        await asyncio.sleep(120)
+        while True:
+            try:
+                await asyncio.to_thread(_rc.tick)
+            except Exception:
+                logging.exception("Roy checks failed")
+            await asyncio.sleep(300)
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _repair_care_setting():
     """Client, 2 Jan 2027: antenatal visits were opened as Maternity by the visit type and acted as admitted. Put the open
     ones back to outpatient and bill what was held, once (leader only)."""
@@ -5358,6 +5383,12 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                     _last = await asyncio.to_thread(get_chat_history, user_id=_uid, limit=1)
                     _prev_q = ((_last or [{}])[0] or {}).get("question") or ""
                 fix_cards = await asyncio.to_thread(_roy_fixes.suggest_from_question, question, auth_payload, _prev_q)
+                # "Any problems today?": what Roy's checks found, with the fixes waiting (stage 2)
+                from src.services import roy_checks as _roy_checks
+                _pnote, _pcards = await asyncio.to_thread(_roy_checks.for_chat, question, auth_payload)
+                if _pnote:
+                    context = f"{context}\n\n{_pnote}"
+                    fix_cards = fix_cards + [c for c in _pcards if c["id"] not in {f["id"] for f in fix_cards}]
                 if fix_cards:
                     fix_note = _roy_fixes.chat_note(fix_cards, can_run=True)
                     context = f"{context}\n\n{fix_note}"

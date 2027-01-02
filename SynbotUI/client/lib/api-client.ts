@@ -3534,7 +3534,10 @@ export const api = {
   admin: {
     /** Roy fixes (2 Jan 2027): Roy prepares a fix with its preview; an admin or the Roy fixes right confirms it. */
     royFixes: {
-      list: () => fetchRaw<{ mode: "on" | "suggest" | "off"; can_set_mode: boolean; waiting: any[]; history: any[]; catalogue: any[] }>('/admin/roy/fixes'),
+      list: () => fetchRaw<{ mode: "on" | "suggest" | "off"; can_set_mode: boolean; waiting: any[]; history: any[]; catalogue: any[];
+                             problems: any[]; last_check: string | null; checks: any[] }>('/admin/roy/fixes'),
+      /** Stage 2: Roy checks the records now (he does every 30 minutes). */
+      runChecks: () => sendJson<{ new: number; open: number; ended: number }>('/admin/roy/fixes/checks/run', 'POST', {}),
       propose: (fix_key: string, params: Record<string, any>, reason?: string) => sendJson<any>('/admin/roy/fixes', 'POST', { fix_key, params, reason }),
       confirm: (id: number | string) => sendJson<any>('/admin/roy/fixes/' + id + '/confirm', 'POST', {}),
       reject: (id: number | string) => sendJson<any>('/admin/roy/fixes/' + id + '/reject', 'POST', {}),
