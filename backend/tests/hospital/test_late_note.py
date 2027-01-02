@@ -47,3 +47,22 @@ def test_only_a_clinician_adds_a_note_to_an_earlier_visit(conn, make):
     with pytest.raises(HTTPException) as e:
         queue_notes.add_encounter_note(enc, EncounterNoteCreate(content="Late"), make.user(("cashier",)))
     assert e.value.status_code == 403
+
+
+def test_a_ward_stays_daily_note_is_not_a_late_entry(conn, make):
+    doctor = make.user(("doctor",))
+    enc = make.visit(make.patient(), kind="inpatient", status="admitted")
+    ex(conn, "UPDATE royan_encounters SET created_at = now() - interval '4 days' WHERE id = %s", (enc,))
+    note = queue_notes.add_encounter_note(enc, EncounterNoteCreate(content="Ward round: improving"), doctor)["note"]
+    assert _late_lines(conn, note["id"])["n"] == 0
+
+
+def test_a_visit_waiting_for_its_results_goes_on_and_is_not_a_late_entry(conn, make):
+    from src.routers.queue_clinical import get_encounter
+    doctor = make.user(("doctor",))
+    enc = _old_visit(conn, make, days=1)
+    assert get_encounter(enc, doctor)["late_note_for"]                 # the note writer is told: a late entry, no orders
+    ex(conn, "UPDATE royan_encounters SET status = 'awaiting_results', results_plan = 'returning' WHERE id = %s", (enc,))
+    assert get_encounter(enc, doctor)["late_note_for"] is None
+    note = queue_notes.add_encounter_note(enc, EncounterNoteCreate(content="Results reviewed"), doctor)["note"]
+    assert _late_lines(conn, note["id"])["n"] == 0

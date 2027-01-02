@@ -1,13 +1,16 @@
 /**
  * A note added later to a visit on a day gone by (client, 2 Jan 2027): the patient was seen, the note was not written that
  * day. It goes on that visit, under the same writer as any note, and says it is a late entry with the day it was written.
- * Only for a doctor, nurse or physiotherapist, and only on a visit before today (today's visit has its own note button).
+ * Only for a doctor, nurse or physiotherapist, and only on an outpatient visit before today (today's visit has its own note
+ * button; a ward stay's notes are written on the bed).
  */
 import { useState } from "react";
-import { NotebookPen } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2, NotebookPen } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { SoapNoteComposer } from "./SoapNoteComposer";
 import { useNotesChanged } from "./NoteActions";
@@ -20,7 +23,8 @@ const words = (v: string) => new Date(v).toLocaleDateString("en-GB", { day: "num
 export function useCanAddVisitNote(visit: any): boolean {
   const { roles } = useAuth();
   const clinician = (roles ?? []).some((r: string) => CLINICIANS.includes(String(r).toLowerCase()));
-  return clinician && !!visit?.main_encounter_id && !!visit?.started_at && day(visit.started_at) < day(Date.now());
+  return clinician && !!visit?.main_encounter_id && !!visit?.started_at && day(visit.started_at) < day(Date.now())
+    && String(visit.encounter_type ?? "").toLowerCase() !== "inpatient";      // a ward stay's notes are written on the bed
 }
 
 export function AddVisitNote({ visit, patientId, patientName, patientSex, className, compact }: {
@@ -30,7 +34,11 @@ export function AddVisitNote({ visit, patientId, patientName, patientSex, classN
   const [open, setOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const refresh = useNotesChanged();
-  if (!useCanAddVisitNote(visit)) return null;
+  const can = useCanAddVisitNote(visit);
+  // the server says whether a note now is a late entry (not when the visit still goes on, waiting for results)
+  const encQ = useQuery({ queryKey: ["late-note-for", visit?.main_encounter_id], queryFn: () => api.hospital.queue.get(String(visit.main_encounter_id)),
+    enabled: open && can, staleTime: 30_000 });
+  if (!can) return null;
   const when = words(visit.started_at);
   const close = (next: boolean) => {
     if (!next && dirty && !window.confirm("Close? What you typed is kept as a note to finish.")) return;
@@ -51,9 +59,10 @@ export function AddVisitNote({ visit, patientId, patientName, patientSex, classN
               {[patientName, visit.department, visit.consulting_doctor && `Dr ${String(visit.consulting_doctor).replace(/^dr\.?\s*/i, "")}`].filter(Boolean).join(" · ")}
             </DialogDescription>
           </DialogHeader>
-          {open && (
+          {open && encQ.isLoading && <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
+          {open && !encQ.isLoading && (
             <SoapNoteComposer encounterId={visit.main_encounter_id} patientId={patientId} patientName={patientName} patientSex={patientSex}
-              department={visit.department} lateFor={when} onDirtyChange={setDirty}
+              department={visit.department} lateFor={encQ.isError || encQ.data?.late_note_for ? when : null} onDirtyChange={setDirty}
               onSigned={() => { setDirty(false); setOpen(false); refresh(); }} />
           )}
         </DialogContent>

@@ -1432,6 +1432,12 @@ def _hold_until_paid(encounter: dict) -> None:
         stage_billing.require_visit_clearance(encounter["id"], desk_only=True)
 
 
+def _late_note_for(encounter: dict) -> Optional[str]:
+    from src.services.late_note import late_for
+    d = late_for(encounter)
+    return d.isoformat() if d else None
+
+
 @router.get("/encounters/{encounter_id}")
 def get_encounter(encounter_id: int, user=Depends(verify_jwt)):
     """Full encounter detail — everything that happened during this visit, in
@@ -1486,6 +1492,7 @@ def get_encounter(encounter_id: int, user=Depends(verify_jwt)):
         "doctor_orders": doctor_orders,
         "scanned_notes": scanned,
         "encounter": _enrich_encounters([encounter])[0],
+        "late_note_for": _late_note_for(encounter),      # a note written now is a late entry for that day (client, 2 Jan 2027)
         "vitals": vitals,
         "notes": notes,
         "lab_orders": labs,
